@@ -74,6 +74,7 @@ export {
   CANONICAL_MODEL,
   AUTO_PICK_REASONS,
   probeEnvironment,
+  detectNativeGpu,
   pickConfig,
   type BackendId,
   type Quantization,

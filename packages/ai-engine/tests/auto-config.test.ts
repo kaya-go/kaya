@@ -14,6 +14,7 @@ import { AUTO_PICK_REASONS, pickConfig, type HostOS, type Probe } from '../src/a
 function probe(overrides: Partial<Probe> = {}): Probe {
   return {
     isTauri: false,
+    hasNativeGpu: false,
     os: 'unknown',
     hasWebGPU: false,
     hasShaderF16: false,
@@ -24,7 +25,7 @@ function probe(overrides: Partial<Probe> = {}): Probe {
 }
 
 const desktop = (os: HostOS, overrides: Partial<Probe> = {}) =>
-  probe({ isTauri: true, os, ...overrides });
+  probe({ isTauri: true, hasNativeGpu: os !== 'linux', os, ...overrides });
 
 describe('pickQuantization', () => {
   test('macOS desktop gets fp32 — measured faster than fp16 on CoreML', () => {
@@ -61,9 +62,22 @@ describe('pickQuantization', () => {
 });
 
 describe('pickBackendChain', () => {
-  test('desktop tries the native GPU before the CPU, Linux included', () => {
+  test('desktop tries the native GPU before the CPU when the build has one', () => {
     expect(pickConfig(desktop('macos')).backendChain).toEqual(['native-gpu', 'native-cpu']);
-    expect(pickConfig(desktop('linux')).backendChain).toEqual(['native-gpu', 'native-cpu']);
+    expect(pickConfig(desktop('windows')).backendChain).toEqual(['native-gpu', 'native-cpu']);
+  });
+
+  test('a build without a GPU provider goes straight to the CPU (Linux, #260)', () => {
+    const linux = pickConfig(desktop('linux'));
+    expect(linux.backendChain).toEqual(['native-cpu']);
+    // Not the fp16 meant for DirectML: the engine lands on the CPU EP.
+    expect(linux.quantization).toBe('fp32');
+    expect(linux.reason).toBe('nativeCpu');
+  });
+
+  test('the build, not the OS, decides: a Linux build with a GPU provider tries it', () => {
+    const chain = pickConfig(desktop('linux', { hasNativeGpu: true })).backendChain;
+    expect(chain).toEqual(['native-gpu', 'native-cpu']);
   });
 
   test('the browser falls back to WASM without WebGPU', () => {

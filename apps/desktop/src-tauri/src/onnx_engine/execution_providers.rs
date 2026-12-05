@@ -282,10 +282,14 @@ fn candidate_providers(
                 vec![("directml", DirectML::default().build())]
             }
             // Linux (and anything else): the distribution we ship is the plain
-            // CPU build, and neither MIGraphX nor CUDA can be compiled in
-            // without changing which binary we download.
+            // CPU build, and no GPU provider can be compiled in without changing
+            // which binary we download (see Cargo.toml). Say so, rather than
+            // leave "Execution provider: cpu" as the only trace (#260).
             #[cfg(not(any(target_os = "android", target_os = "macos", target_os = "windows")))]
             {
+                eprintln!(
+                    "[OnnxEngine] This build has no GPU execution provider (ONNX Runtime's CPU distribution): running on the CPU"
+                );
                 vec![]
             }
         }

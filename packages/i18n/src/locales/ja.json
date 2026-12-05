@@ -187,6 +187,7 @@
       "wasm": "CPU で実行します。低速ですがどこでも動作します。"
     },
     "backendUnavailable": {
+      "nativeGpu": "このビルドはまだ GPU アクセラレーションに対応していません",
       "webgpu": "お使いのブラウザは WebGPU に対応していません",
       "webnn": "WebNN 対応の Chrome が必要です"
     },

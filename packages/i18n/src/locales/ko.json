@@ -187,6 +187,7 @@
       "wasm": "CPU에서 실행됩니다. 느리지만 어디서나 작동합니다."
     },
     "backendUnavailable": {
+      "nativeGpu": "이 빌드는 아직 GPU 가속을 지원하지 않습니다",
       "webgpu": "브라우저가 WebGPU를 지원하지 않습니다",
       "webnn": "WebNN을 지원하는 Chrome이 필요합니다"
     },
