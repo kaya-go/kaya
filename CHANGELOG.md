@@ -2,6 +2,35 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.5.2] - 2026-12-05
+
+On Linux x86_64, the desktop app now runs AI analysis on the GPU through Vulkan, with the usual NVIDIA, AMD or Intel driver, and stays on the CPU where no GPU is available. The library gets cut, copy and paste, and Shift or Ctrl/Cmd selects several files as in a file manager.
+
+### <!-- 0 -->🚀 Features
+
+- *(ui)* Unify library tree state with react-arborist, add cut/copy/paste ([#259](https://github.com/kaya-go/kaya/issues/259)) by @xifeiwu
+
+- *(desktop)* Run linux x86_64 analysis on the gpu through webgpu ([#265](https://github.com/kaya-go/kaya/issues/265)) by @hadim
+
+### <!-- 1 -->🐛 Bug Fixes
+
+- *(ai)* Stop offering a native gpu the linux build does not have ([#264](https://github.com/kaya-go/kaya/issues/264)) by @hadim
+
+### <!-- 2 -->🚜 Refactor
+
+- *(ai-engine)* Move queue lane onto submit options ([#261](https://github.com/kaya-go/kaya/issues/261)) by @xifeiwu
+
+### <!-- 7 -->⚙️ Miscellaneous Tasks
+
+- *(ci)* Bump amannn/action-semantic-pull-request from 6.1.2 to 6.1.4 ([#262](https://github.com/kaya-go/kaya/issues/262)) by @dependabot[bot]
+
+### 🙏 Contributors
+
+- @hadim
+- @xifeiwu
+- @dependabot[bot]
+- @github-actions[bot]
+
 ## [0.5.1] - 2026-11-20
 
 Sound works again in the desktop app on macOS when Bluetooth headphones are the audio output.
@@ -10,10 +39,14 @@ Sound works again in the desktop app on macOS when Bluetooth headphones are the 
 
 - *(desktop)* Open audio outputs that cap the buffer below 50 ms ([#258](https://github.com/kaya-go/kaya/issues/258)) by @hadim
 
+### <!-- 7 -->⚙️ Miscellaneous Tasks
+
+- Release v0.5.1 ([7c55293](https://github.com/kaya-go/kaya/commit/7c55293662b406da2cd55ae3b0fcdd40ff2dc7cf)) by @github-actions[bot]
+
 ### 🙏 Contributors
 
-- @hadim
 - @github-actions[bot]
+- @hadim
 
 ## [0.5.0] - 2026-11-20
 
