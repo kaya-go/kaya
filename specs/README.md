@@ -97,3 +97,4 @@ link forward to the replacement. Don't delete history.
 | 2026-11-20 | [KA records the engine version, and older analysis is run again](2026-11-20-ka-engine-version.md)           | shipped    |
 | 2026-11-20 | [Desktop audio clamps the buffer to the device's range](2026-11-20-audio-buffer-range.md)                   | shipped    |
 | 2026-11-26 | [Submit options carry the scheduling lane](2026-11-26-submit-options-scheduling.md)                         | shipped    |
+| 2026-12-05 | [Linux desktop says it runs on the CPU, and what a Linux GPU would take](2026-12-05-linux-native-gpu.md)    | shipped    |

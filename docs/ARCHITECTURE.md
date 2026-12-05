@@ -130,7 +130,8 @@ analysis state by [`AIAnalysisContext`](../packages/ui/src/contexts/AIAnalysisCo
 
 The default backend is **`auto`** — at provider mount time
 [`probeEnvironment`](../packages/ai-engine/src/auto-config.ts) detects
-Tauri / WebGPU / shader-f16 availability and
+Tauri / WebGPU / shader-f16 availability, and on desktop whether the native
+build carries a GPU execution provider (the Linux build does not), and
 [`pickConfig`](../packages/ai-engine/src/auto-config.ts) returns a
 backend chain plus a `reason` id (`AutoPickReason`). The status pill
 ([`AIStatusPill`](../packages/ui/src/components/ai/AIStatusPill.tsx))

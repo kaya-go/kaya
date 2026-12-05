@@ -2,15 +2,17 @@
  * Auto-config: probe the runtime environment, pick the best model
  * + backend chain. Goal — the user never picks a model or a backend.
  *
- * Pure functions, no Tauri invoke or worker imports.
+ * `pickConfig` is pure. `probeEnvironment` asks the host: the WebGPU adapter,
+ * and on desktop which execution providers the native build carries.
  */
 
 import { isTauriApp } from '@kaya/platform';
+import { getTauriInvoke, type ExecutionProviderInfo } from './tauri-utils';
 
 export type BackendId =
   | 'webgpu' // Browser WebGPU via ORT-Web
   | 'wasm' // Browser WASM via ORT-Web
-  | 'native-gpu' // Tauri: native ORT with GPU EP (DirectML/NNAPI, CoreML if built in)
+  | 'native-gpu' // Tauri: native ORT with a GPU EP (CoreML, DirectML, NNAPI)
   | 'native-cpu'; // Tauri: native ORT, CPU EP
 
 export type Quantization = 'fp16' | 'fp32' | 'uint8';
@@ -25,6 +27,11 @@ export type HostOS = 'macos' | 'windows' | 'linux' | 'android' | 'ios' | 'unknow
 /** What we observed about the host. */
 export interface Probe {
   isTauri: boolean;
+  /**
+   * Desktop: whether the native build carries a GPU execution provider. The
+   * Linux build ships ONNX Runtime's CPU distribution only (#260).
+   */
+  hasNativeGpu: boolean;
   os: HostOS;
   hasWebGPU: boolean;
   hasShaderF16: boolean;
@@ -63,6 +70,7 @@ export async function probeEnvironment(): Promise<Probe> {
   const isTauri = isTauriApp();
   const os = detectOS();
   const { hasWebGPU, hasShaderF16 } = await detectWebGPU();
+  const hasNativeGpu = isTauri && (await detectNativeGpu());
 
   const threads =
     typeof navigator !== 'undefined' && navigator.hardwareConcurrency
@@ -76,6 +84,7 @@ export async function probeEnvironment(): Promise<Probe> {
 
   return {
     isTauri,
+    hasNativeGpu,
     os,
     hasWebGPU,
     hasShaderF16,
@@ -137,11 +146,31 @@ async function detectWebGPU(): Promise<{ hasWebGPU: boolean; hasShaderF16: boole
   }
 }
 
+/**
+ * Whether the native build carries a GPU execution provider, as the Rust side
+ * reports it (`onnx_get_available_providers`). Asked, not inferred from the OS:
+ * the answer belongs to the ONNX Runtime distribution the build links.
+ */
+export async function detectNativeGpu(): Promise<boolean> {
+  if (!isTauriApp()) return false;
+  const invoke = getTauriInvoke();
+  // Unknown: try the GPU first as before; the native chain falls back to the CPU.
+  if (!invoke) return true;
+  try {
+    const providers = await invoke<ExecutionProviderInfo[]>('onnx_get_available_providers');
+    return providers.some(provider => provider.isGpu);
+  } catch {
+    return true;
+  }
+}
+
 function pickBackendChain(probe: Probe): BackendId[] {
   if (probe.isTauri) {
     // Desktop: native ORT, GPU then CPU. WebGPU is unavailable in Tauri
     // WebView on macOS/Linux (see specs/2026-05-03-webgpu-unavailable-in-tauri-webview).
-    return ['native-gpu', 'native-cpu'];
+    // A build without a GPU provider (Linux) goes straight to the CPU, so the
+    // precision recommended is the one for the backend it lands on.
+    return probe.hasNativeGpu ? ['native-gpu', 'native-cpu'] : ['native-cpu'];
   }
   // Web: WebGPU if present, WASM otherwise.
   return probe.hasWebGPU ? ['webgpu', 'wasm'] : ['wasm'];

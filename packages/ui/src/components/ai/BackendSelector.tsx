@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { LuCheck, LuCpu, LuZap, LuGlobe, LuMonitor, LuSparkles } from 'react-icons/lu';
 import { isTauriApp } from '@kaya/platform';
 import type { AISettings } from '../../types/game';
+import { useNativeGpu } from '../../hooks/useNativeGpu';
 import './BackendSelector.css';
 
 interface BackendOption {
@@ -29,11 +30,15 @@ export const BackendSelector: React.FC<BackendSelectorProps> = ({
   const { t } = useTranslation();
   const isTauri = isTauriApp();
   const hasWebGPU = typeof navigator !== 'undefined' && !!(navigator as any).gpu;
+  // Unknown until the build answers: offered, as before.
+  const hasNativeGpu = useNativeGpu() !== false;
 
   const effectiveValue = useMemo(() => {
     if (value === 'webgpu' && !hasWebGPU) return 'wasm';
+    // The engine runs a GPU preference on the CPU when the build has no GPU provider.
+    if (value === 'native' && !hasNativeGpu) return 'native-cpu';
     return value;
-  }, [value, hasWebGPU]);
+  }, [value, hasWebGPU, hasNativeGpu]);
 
   const options = useMemo((): BackendOption[] => {
     const opts: BackendOption[] = [];
@@ -55,7 +60,8 @@ export const BackendSelector: React.FC<BackendSelectorProps> = ({
         labelKey: 'aiConfig.nativeGpu',
         descKey: 'aiConfig.backendDesc.native',
         icon: <LuZap size={18} />,
-        available: true,
+        available: hasNativeGpu,
+        unavailableKey: hasNativeGpu ? undefined : 'aiConfig.backendUnavailable.nativeGpu',
       });
       opts.push({
         value: 'native-cpu',
@@ -111,7 +117,7 @@ export const BackendSelector: React.FC<BackendSelectorProps> = ({
     }
 
     return opts;
-  }, [isTauri, webnnAvailable, hasWebGPU]);
+  }, [isTauri, webnnAvailable, hasWebGPU, hasNativeGpu]);
 
   const handleSelect = (opt: BackendOption) => {
     if (!opt.available) return;
