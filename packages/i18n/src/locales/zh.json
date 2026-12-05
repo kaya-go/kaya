@@ -187,6 +187,7 @@
       "wasm": "使用 CPU 运行。较慢但兼容性最好。"
     },
     "backendUnavailable": {
+      "nativeGpu": "此版本暂不支持 GPU 加速",
       "webgpu": "您的浏览器不支持 WebGPU",
       "webnn": "需要支持 WebNN 的 Chrome 浏览器"
     },

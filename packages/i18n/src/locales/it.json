@@ -187,6 +187,7 @@
       "wasm": "Esecuzione su CPU. Più lento ma funziona ovunque."
     },
     "backendUnavailable": {
+      "nativeGpu": "Questa versione non ha ancora l'accelerazione GPU",
       "webgpu": "Il tuo browser non supporta WebGPU",
       "webnn": "Richiede Chrome con supporto WebNN"
     },
