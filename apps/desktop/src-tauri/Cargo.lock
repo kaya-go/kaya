@@ -2273,7 +2273,7 @@ dependencies = [
 
 [[package]]
 name = "kaya"
-version = "0.4.19-dev"
+version = "0.5.2-dev"
 dependencies = [
  "base64 0.23.1",
  "futures",
@@ -2284,7 +2284,7 @@ dependencies = [
  "rodio",
  "serde",
  "serde_json",
- "sha2 0.10.9",
+ "sha2 0.11.1",
  "tauri",
  "tauri-build",
  "tauri-plugin-clipboard-manager",
