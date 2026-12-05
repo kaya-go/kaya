@@ -32,7 +32,7 @@ import type { AnalysisResult, HistoryMove } from './types';
 export type Priority = 'live' | 'batch';
 export type RequestId = string;
 
-/** parameters used by engine for analysis */
+/** What to analyse. How it is scheduled is a submit option (`SubmitOptions`). */
 export interface AnalysisRequest {
   signMap: SignMap;
   nextToPlay: 'B' | 'W';
@@ -97,7 +97,12 @@ export interface AnalysisQueueOptions {
  */
 type StopReason = 'requeued' | 'cancelled';
 
-interface InternalRequest extends SubmitOptions {
+/** A queued item always has a lane: `submit` and `submitBatch` fill in their default. */
+interface Scheduling extends SubmitOptions {
+  priority: Priority;
+}
+
+interface InternalRequest extends Scheduling {
   kind: 'single';
   id: RequestId;
   request: AnalysisRequest;
@@ -109,7 +114,7 @@ interface InternalRequest extends SubmitOptions {
   stopped: StopReason | null;
 }
 
-interface InternalBatch extends SubmitOptions {
+interface InternalBatch extends Scheduling {
   kind: 'batch';
   id: RequestId;
   requests: AnalysisRequest[];
