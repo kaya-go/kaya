@@ -1,0 +1,16 @@
+{
+  "bundle": {
+    "linux": {
+      "deb": {
+        "files": {
+          "/usr/lib/kaya/libwebgpu_dawn.so": "target/release/libwebgpu_dawn.so"
+        }
+      },
+      "rpm": {
+        "files": {
+          "/usr/lib/kaya/libwebgpu_dawn.so": "target/release/libwebgpu_dawn.so"
+        }
+      }
+    }
+  }
+}

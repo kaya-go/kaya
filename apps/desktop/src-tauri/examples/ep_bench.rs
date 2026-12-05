@@ -1,4 +1,5 @@
-//! Execution-provider benchmark: CoreML vs CPU on the real KataGo session setup.
+//! Execution-provider benchmark: CoreML, WebGPU (Linux x86_64) or CPU on the real
+//! KataGo session setup.
 //!
 //! Mirrors `OnnxEngine::new` exactly (Level3 optimization, intra/inter threads,
 //! memory pattern, optimized-model cache on CPU only) so the numbers describe
@@ -129,6 +130,34 @@ fn coreml_session(_model: &Path, _cache: Option<&Path>) -> Result<Session, Strin
     Err("CoreML is only available on macOS".to_string())
 }
 
+/// Same as the WebGPU branch of `OnnxEngine::new` (Linux x86_64): no memory
+/// pattern, no optimized-model cache.
+#[cfg(kaya_webgpu)]
+fn webgpu_session(model: &Path) -> Result<Session, String> {
+    let threads = num_threads();
+    Session::builder(&ort::init().build().map_err(|e| e.to_string())?)
+        .map_err(|e| e.to_string())?
+        .with_auto_device(AutoDevicePolicy::PreferCPU)
+        .map_err(|e| e.to_string())?
+        .with_execution_providers([ort::ep::WebGPU::default().build().error_on_failure()])
+        .map_err(|e| format!("WebGPU failed to register: {}", e))?
+        .with_optimization_level(GraphOptimizationLevel::Level3)
+        .map_err(|e| e.to_string())?
+        .with_intra_threads(threads)
+        .map_err(|e| e.to_string())?
+        .with_inter_threads(threads)
+        .map_err(|e| e.to_string())?
+        .with_memory_pattern(false)
+        .map_err(|e| e.to_string())?
+        .commit_from_file(model)
+        .map_err(|e| format!("session commit failed: {}", e))
+}
+
+#[cfg(not(kaya_webgpu))]
+fn webgpu_session(_model: &Path) -> Result<Session, String> {
+    Err("WebGPU is only in the Linux x86_64 build".to_string())
+}
+
 /// Same as the CPU branch of `OnnxEngine::new`, optimized-model cache included.
 fn cpu_session(model: &Path, cache: Option<&Path>) -> Result<Session, String> {
     let threads = num_threads();
@@ -236,6 +265,7 @@ fn main() {
     let session = match args.provider.as_str() {
         "coreml" => coreml_session(&args.model, cache.as_deref()),
         "cpu" => cpu_session(&args.model, cache.as_deref()),
+        "webgpu" => webgpu_session(&args.model),
         other => Err(format!("unknown provider: {}", other)),
     };
     let mut session = match session {

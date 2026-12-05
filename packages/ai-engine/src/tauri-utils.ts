@@ -25,7 +25,8 @@ export interface UploadProgress {
 /**
  * Execution provider preference for native ONNX Runtime
  */
-export type ExecutionProviderPreference = 'auto' | 'coreml' | 'directml' | 'nnapi' | 'cpu';
+export type ExecutionProviderPreference =
+  'auto' | 'coreml' | 'directml' | 'nnapi' | 'webgpu' | 'cpu';
 
 /**
  * Information about an execution provider
@@ -64,11 +65,12 @@ export interface TauriEngineConfig extends BaseEngineConfig {
    *   which the shipped build leaves off — falls back to CPU without it
    * - 'directml': Windows DirectML
    * - 'nnapi': Android NNAPI (Android Neural Networks API)
+   * - 'webgpu': WebGPU on Dawn, through Vulkan (Linux x86_64)
    * - 'cpu': CPU only
    *
-   * Linux has no GPU entry: the ONNX Runtime build we ship there is CPU-only,
-   * so 'auto' resolves to CPU. The backend reports the provider that
-   * actually registered, never the one that was requested.
+   * Linux on other architectures has no GPU entry: the ONNX Runtime build
+   * there is CPU-only, so 'auto' resolves to CPU. The backend reports the
+   * provider that actually registered, never the one that was requested.
    */
   executionProvider?: ExecutionProviderPreference;
 }

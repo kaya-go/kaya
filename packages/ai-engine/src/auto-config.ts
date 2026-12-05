@@ -12,7 +12,7 @@ import { getTauriInvoke, type ExecutionProviderInfo } from './tauri-utils';
 export type BackendId =
   | 'webgpu' // Browser WebGPU via ORT-Web
   | 'wasm' // Browser WASM via ORT-Web
-  | 'native-gpu' // Tauri: native ORT with a GPU EP (CoreML, DirectML, NNAPI)
+  | 'native-gpu' // Tauri: native ORT with a GPU EP (CoreML, DirectML, NNAPI, WebGPU on Linux)
   | 'native-cpu'; // Tauri: native ORT, CPU EP
 
 export type Quantization = 'fp16' | 'fp32' | 'uint8';
@@ -208,7 +208,12 @@ function pickQuantization(preferred: BackendId, probe: Probe): Quantization {
       // GPU. fp16 is kept there because it is what the app has always shipped
       // — switching to a 280 MB download on a guess would repeat exactly the
       // mistake this comment documents.
-      return probe.os === 'macos' ? 'fp32' : 'fp16';
+      // UNTESTED (Linux / WebGPU on Dawn through Vulkan): fp32, the precision
+      // every adapter runs. fp16 needs the adapter's `shader-f16`, which the
+      // renderer cannot see for the native device, and a model the GPU refuses
+      // lands on the CPU, where fp16 is the slower precision.
+      if (probe.os === 'macos' || probe.os === 'linux') return 'fp32';
+      return 'fp16';
     case 'webgpu':
       // RUNTIME-CHECKED: without the `shader-f16` adapter feature, fp16 is
       // emulated as fp32 and is strictly slower. This is the one cell that

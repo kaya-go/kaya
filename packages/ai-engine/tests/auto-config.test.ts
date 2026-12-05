@@ -76,8 +76,10 @@ describe('pickBackendChain', () => {
   });
 
   test('the build, not the OS, decides: a Linux build with a GPU provider tries it', () => {
-    const chain = pickConfig(desktop('linux', { hasNativeGpu: true })).backendChain;
-    expect(chain).toEqual(['native-gpu', 'native-cpu']);
+    const linux = pickConfig(desktop('linux', { hasNativeGpu: true }));
+    expect(linux.backendChain).toEqual(['native-gpu', 'native-cpu']);
+    // WebGPU on Dawn: fp32 runs on every adapter, fp16 needs shader-f16.
+    expect(linux.quantization).toBe('fp32');
   });
 
   test('the browser falls back to WASM without WebGPU', () => {
