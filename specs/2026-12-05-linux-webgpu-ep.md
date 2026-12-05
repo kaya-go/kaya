@@ -38,6 +38,10 @@ and Dawn drives NVIDIA, AMD and Intel GPUs through Vulkan.
     - `$ORIGIN/../lib/kaya` covers the .deb and .rpm, which install it to
       `/usr/lib/kaya` (`tauri.linux.conf.json`).
     - The AppImage collects it like any other dependency of the binary.
+      quick-sharun runs `ldd` on a copy of the binary in the AppDir, where
+      `$ORIGIN` no longer reaches `target/release`, so `_build-linux.yml`
+      sets `LD_LIBRARY_PATH` to `target/release` for that step. Without it
+      the bundler aborts with "libwebgpu_dawn.so => not found".
 - **Precision**: `pickQuantization` gives `native-gpu` on Linux fp32. This is
   UNTESTED: fp16 needs the adapter's `shader-f16`, which the renderer cannot see
   for the native device.
