@@ -60,14 +60,22 @@ tauri-plugin-window-state = "2.4.1"
 # set is one a published distribution actually carries.
 # See specs/2026-09-12-ort-rc13-migration.md.
 
-# Linux: the plain CPU distribution. Every published x86_64 GPU distribution
-# needs something the user must have or we must ship: CUDA/TensorRT/NV TensorRT
-# RTX and MIGraphX expect the vendor runtime installed, OpenVINO targets Intel,
-# and `webgpu` links a `libwebgpu_dawn.so` every Linux bundle would have to carry
-# (none is published for aarch64). ORT_DYLIB_PATH is ignored unless ort is built
-# with `load-dynamic`. Linux desktop analysis runs on the CPU, and the backend
-# selector says so (specs/2026-12-05-linux-native-gpu.md).
-[target.'cfg(target_os = "linux")'.dependencies]
+# Linux x86_64: the `webgpu` distribution, ONNX Runtime's WebGPU EP on Dawn,
+# which drives the GPU through Vulkan: NVIDIA, AMD and Intel with their ordinary
+# drivers, no CUDA or ROCm runtime. The ORT library stays static, but Dawn ships
+# as `libwebgpu_dawn.so`, which the binary needs at startup: build.rs sets the
+# rpath, and every Linux bundle carries the library (tauri.linux.conf.json for
+# .deb/.rpm; the AppImage collects it). A machine without Vulkan falls back to
+# the CPU. The other x86_64 GPU distributions need a vendor runtime the user
+# must install (CUDA/TensorRT/NV TensorRT RTX, MIGraphX) or target one vendor
+# (OpenVINO). ORT_DYLIB_PATH is ignored unless ort is built with `load-dynamic`.
+# See specs/2026-12-05-linux-native-gpu.md.
+[target.'cfg(all(target_os = "linux", target_arch = "x86_64"))'.dependencies]
+ort = { version = "2.0.0-rc.15", features = ["download-binaries", "half", "webgpu"] }
+
+# Linux on other architectures: no `webgpu` distribution is published, so the
+# plain CPU one.
+[target.'cfg(all(target_os = "linux", not(target_arch = "x86_64")))'.dependencies]
 ort = { version = "2.0.0-rc.15", features = ["download-binaries", "half"] }
 
 # macOS: `coreml` does not change the download — with an empty feature set

@@ -9,6 +9,10 @@ use ort::ep::coreml::{ComputeUnits, ModelFormat, SpecializationStrategy};
 use ort::ep::DirectML;
 #[cfg(target_os = "android")]
 use ort::ep::NNAPI;
+// `kaya_webgpu`: a build linking ONNX Runtime's WebGPU distribution (Linux
+// x86_64, see build.rs and Cargo.toml).
+#[cfg(kaya_webgpu)]
+use ort::ep::WebGPU;
 use ort::environment::Environment;
 use ort::session::Session;
 use ort::session::builder::{AutoDevicePolicy, SessionBuilder};
@@ -17,13 +21,12 @@ use std::sync::Mutex;
 
 /// Execution provider preference for ONNX Runtime
 ///
-/// CUDA and MIGraphX are absent, and that is forced rather than chosen: under
-/// rc.13 their types live behind the `cuda` / `migraphx` cargo features, and
-/// enabling either is not an option — `cuda` swaps the download for the
-/// multi-GB CUDA distribution, and no published Linux distribution carries
-/// MIGraphX at all. Keeping them in the candidate chain just to log the
-/// attempt (as rc.12 did) is no longer expressible.
-/// See specs/2026-09-12-ort-rc13-migration.md.
+/// CUDA and MIGraphX are absent, and that is forced rather than chosen: their
+/// types live behind the `cuda` / `migraphx` cargo features, and each swaps the
+/// download for a distribution that needs a vendor runtime on the user's
+/// machine. Linux reaches the GPU through WebGPU (Dawn on Vulkan) instead.
+/// See specs/2026-09-12-ort-rc13-migration.md and
+/// specs/2026-12-05-linux-native-gpu.md.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum ExecutionProviderPreference {
@@ -36,6 +39,8 @@ pub enum ExecutionProviderPreference {
     DirectMl,
     /// Force NNAPI (Android Neural Networks API)
     Nnapi,
+    /// Force WebGPU on Dawn (Linux x86_64, through Vulkan)
+    WebGpu,
     /// Force CPU only
     Cpu,
 }
@@ -74,6 +79,7 @@ pub fn preference_to_name(pref: ExecutionProviderPreference) -> String {
         ExecutionProviderPreference::CoreMl => "coreml".to_string(),
         ExecutionProviderPreference::DirectMl => "directml".to_string(),
         ExecutionProviderPreference::Nnapi => "nnapi".to_string(),
+        ExecutionProviderPreference::WebGpu => "webgpu".to_string(),
         ExecutionProviderPreference::Cpu => "cpu".to_string(),
     }
 }
@@ -248,9 +254,10 @@ impl ActiveProvider {
     }
 
     /// DirectML does not support ORT's memory-pattern optimizer; enabling it
-    /// makes session creation fail.
+    /// makes session creation fail. WebGPU allocates its own buffers, and
+    /// onnxruntime-web turns the pattern off for it too.
     pub fn allows_mem_pattern(&self) -> bool {
-        self.name != "directml"
+        self.name != "directml" && self.name != "webgpu"
     }
 
     /// Whether an execution provider other than plain CPU registered.
@@ -261,37 +268,36 @@ impl ActiveProvider {
 
 /// Ordered list of providers to attempt for a given preference.
 /// An empty list means "CPU only".
+#[allow(clippy::vec_init_then_push)] // `Auto` pushes one provider per platform cfg.
 fn candidate_providers(
     preference: ExecutionProviderPreference,
     _model_cache_dir: Option<&str>,
 ) -> Vec<(&'static str, ExecutionProviderDispatch)> {
     match preference {
         ExecutionProviderPreference::Auto => {
+            // One push per platform's GPU provider, each under its own cfg.
+            #[allow(unused_mut)]
+            let mut providers = Vec::new();
             #[cfg(target_os = "android")]
-            {
-                vec![("nnapi", NNAPI::default().build())]
-            }
+            providers.push(("nnapi", NNAPI::default().build()));
             #[cfg(target_os = "macos")]
-            {
-                vec![("coreml", build_coreml_provider(_model_cache_dir))]
-            }
+            providers.push(("coreml", build_coreml_provider(_model_cache_dir)));
+            // DirectML is the only GPU provider compiled into the ONNX Runtime
+            // build we ship on Windows.
             #[cfg(target_os = "windows")]
-            {
-                // DirectML is the only GPU provider compiled into the ONNX
-                // Runtime build we ship on Windows.
-                vec![("directml", DirectML::default().build())]
-            }
-            // Linux (and anything else): the distribution we ship is the plain
-            // CPU build, and no GPU provider can be compiled in without changing
-            // which binary we download (see Cargo.toml). Say so, rather than
-            // leave "Execution provider: cpu" as the only trace (#260).
-            #[cfg(not(any(target_os = "android", target_os = "macos", target_os = "windows")))]
-            {
+            providers.push(("directml", DirectML::default().build()));
+            // Linux x86_64: WebGPU on Dawn, through Vulkan. Without a Vulkan
+            // driver it fails to register and the session runs on the CPU.
+            #[cfg(kaya_webgpu)]
+            providers.push(("webgpu", build_webgpu_provider()));
+            // Linux on other architectures ships the plain CPU build. Say so,
+            // rather than leave "Execution provider: cpu" as the only trace (#260).
+            if providers.is_empty() {
                 eprintln!(
                     "[OnnxEngine] This build has no GPU execution provider (ONNX Runtime's CPU distribution): running on the CPU"
                 );
-                vec![]
             }
+            providers
         }
         ExecutionProviderPreference::CoreMl => {
             #[cfg(target_os = "macos")]
@@ -326,8 +332,26 @@ fn candidate_providers(
                 vec![]
             }
         }
+        ExecutionProviderPreference::WebGpu => {
+            #[cfg(kaya_webgpu)]
+            {
+                vec![("webgpu", build_webgpu_provider())]
+            }
+            #[cfg(not(kaya_webgpu))]
+            {
+                eprintln!("[OnnxEngine] WebGPU is only in the Linux x86_64 build");
+                vec![]
+            }
+        }
         ExecutionProviderPreference::Cpu => vec![],
     }
+}
+
+/// ONNX Runtime's WebGPU EP with its defaults: Dawn picks Vulkan on Linux and
+/// the high-performance adapter.
+#[cfg(kaya_webgpu)]
+fn build_webgpu_provider() -> ExecutionProviderDispatch {
+    WebGPU::default().build()
 }
 
 /// Build a session builder with the first provider that registers for this
@@ -377,6 +401,7 @@ pub fn provider_info_from_name(name: &str) -> (bool, &'static str) {
         "coreml" => (true, "Apple CoreML (Metal/Neural Engine)"),
         "directml" => (true, "Windows DirectML GPU acceleration"),
         "nnapi" => (true, "Android NNAPI (Neural Networks API)"),
+        "webgpu" => (true, "WebGPU (Vulkan) GPU acceleration"),
         "cpu" => (false, "CPU (multi-threaded)"),
         _ => (false, "Unknown execution provider"),
     }
@@ -387,13 +412,14 @@ pub fn get_available_providers() -> Vec<ExecutionProviderInfo> {
     let mut providers = vec![];
     
     // Auto is always available. is_gpu reflects whether this build actually has
-    // a GPU provider to fall back from — on Linux, "auto" resolves to CPU.
+    // a GPU provider to fall back from — not on Linux outside x86_64.
     providers.push(ExecutionProviderInfo {
         name: "auto".to_string(),
         is_gpu: cfg!(any(
             target_os = "macos",
             target_os = "windows",
-            target_os = "android"
+            target_os = "android",
+            kaya_webgpu
         )),
         is_fp16: false,
         description: "Auto-select best available (recommended)".to_string(),
@@ -424,8 +450,16 @@ pub fn get_available_providers() -> Vec<ExecutionProviderInfo> {
         description: "DirectML (Windows GPU)".to_string(),
     });
     
-    // Linux has no GPU entry: listing a provider this build cannot register is
-    // the lie #145 was about.
+    #[cfg(kaya_webgpu)]
+    providers.push(ExecutionProviderInfo {
+        name: "webgpu".to_string(),
+        is_gpu: true,
+        is_fp16: false,
+        description: "WebGPU on Dawn (Vulkan)".to_string(),
+    });
+
+    // Linux on other architectures has no GPU entry: listing a provider this
+    // build cannot register is the lie #145 was about.
     
     // CPU is always available
     providers.push(ExecutionProviderInfo {
@@ -457,8 +491,11 @@ mod tests {
             "directml"
         } else if cfg!(target_os = "android") {
             "nnapi"
+        } else if cfg!(kaya_webgpu) {
+            // Needs a Vulkan driver on the machine running the test.
+            "webgpu"
         } else {
-            // Linux ships the CPU-only distribution.
+            // Linux on other architectures ships the CPU-only distribution.
             "cpu"
         };
 
@@ -499,6 +536,7 @@ mod tests {
                 "coreml" => ExecutionProviderPreference::CoreMl,
                 "directml" => ExecutionProviderPreference::DirectMl,
                 "nnapi" => ExecutionProviderPreference::Nnapi,
+                "webgpu" => ExecutionProviderPreference::WebGpu,
                 other => panic!("unadvertised provider name: {}", other),
             };
             let (_builder, provider) = configure_execution_providers(pref, None)

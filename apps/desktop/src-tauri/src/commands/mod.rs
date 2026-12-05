@@ -158,6 +158,7 @@ pub fn onnx_set_provider_preference(preference: String) -> Result<(), String> {
         "coreml" => ExecutionProviderPreference::CoreMl,
         "directml" => ExecutionProviderPreference::DirectMl,
         "nnapi" => ExecutionProviderPreference::Nnapi,
+        "webgpu" => ExecutionProviderPreference::WebGpu,
         "cpu" => ExecutionProviderPreference::Cpu,
         _ => return Err(format!("Unknown execution provider: {}", preference)),
     };

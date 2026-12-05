@@ -124,14 +124,15 @@ new game is loaded.
 
 ### 3. AI engines are singletons, lifecycle-managed
 
-Web: ONNX Runtime in a Web Worker. Desktop: native Rust ORT (on the CPU on
-Linux). Lifecycle owned by [`AIEngineContext`](../packages/ui/src/contexts/AIEngineContext.tsx);
+Web: ONNX Runtime in a Web Worker. Desktop: native Rust ORT (CoreML on macOS,
+DirectML on Windows, WebGPU through Vulkan on Linux x86_64, with
+`libwebgpu_dawn.so` shipped in every Linux bundle). Lifecycle owned by [`AIEngineContext`](../packages/ui/src/contexts/AIEngineContext.tsx);
 analysis state by [`AIAnalysisContext`](../packages/ui/src/contexts/AIAnalysisContext.tsx).
 
 The default backend is **`auto`** — at provider mount time
 [`probeEnvironment`](../packages/ai-engine/src/auto-config.ts) detects
 Tauri / WebGPU / shader-f16 availability, and on desktop whether the native
-build carries a GPU execution provider (the Linux build does not), and
+build carries a GPU execution provider (Linux outside x86_64 does not), and
 [`pickConfig`](../packages/ai-engine/src/auto-config.ts) returns a
 backend chain plus a `reason` id (`AutoPickReason`). The status pill
 ([`AIStatusPill`](../packages/ui/src/components/ai/AIStatusPill.tsx))

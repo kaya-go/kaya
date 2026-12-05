@@ -42,7 +42,10 @@ The probe now asks for it (`detectNativeGpu`, `Probe.hasNativeGpu`):
 If the question fails, the answer is treated as "GPU present", which is the old
 behaviour. The native chain still falls back to the CPU.
 
-## What a Linux GPU would take (not done)
+## What a Linux GPU would take
+
+Done the same day for Linux x86_64: see
+[Linux x86_64 reaches the GPU through WebGPU on Dawn](2026-12-05-linux-webgpu-ep.md).
 
 `ort` 2.0.0-rc.15 publishes these x86_64 Linux distributions (`dist.tsv`):
 `none`, `cuda13,tensorrt,nvrtx`, `nvrtx`, `migraphx`, `openvino`, `webgpu`.
