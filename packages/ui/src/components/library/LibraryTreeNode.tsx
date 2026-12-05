@@ -134,6 +134,10 @@ export function LibraryTreeNodeRenderer({ node, style, dragHandle }: NodeRendere
   const hasLoadedDescendant = isFolder && !isExpanded && loadedFileAncestorIds.has(item.id);
 
   const handleClick = (e: React.MouseEvent) => {
+    // The selection is ours: arborist's row would apply the click a second
+    // time (Cmd toggles the row back off, Shift re-ranges from it) and write
+    // that back through onSelect.
+    e.stopPropagation();
     const now = Date.now();
     const isDoubleClick =
       lastClickIdRef.current === item.id && now - lastClickTimeRef.current < 400;
@@ -155,14 +159,18 @@ export function LibraryTreeNodeRenderer({ node, style, dragHandle }: NodeRendere
     if (e.shiftKey && lastClickedIdRef.current) {
       e.preventDefault();
       selectRange(lastClickedIdRef.current, item.id);
-    } else if (e.ctrlKey || e.metaKey) {
+      return;
+    }
+    if (e.ctrlKey || e.metaKey) {
       e.preventDefault();
       toggleItemSelection(item.id);
       lastClickedIdRef.current = item.id;
-    } else {
-      selectItem(item.id);
-      lastClickedIdRef.current = item.id;
+      return;
     }
+    selectItem(item.id);
+    lastClickedIdRef.current = item.id;
+    // Not on a modifier click: the tree selects what it focuses, which would
+    // replace the group just built.
     node.focus();
   };
 

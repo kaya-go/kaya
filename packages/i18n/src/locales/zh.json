@@ -328,6 +328,7 @@
     "copy": "复制",
     "cut": "剪切",
     "paste": "粘贴",
+    "pasteToRoot": "粘贴到根目录",
     "download": "下载",
     "delete": "删除",
     "downloadItems": "下载 {{count}} 项",

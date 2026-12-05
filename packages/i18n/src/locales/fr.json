@@ -328,6 +328,7 @@
     "copy": "Copier",
     "cut": "Couper",
     "paste": "Coller",
+    "pasteToRoot": "Coller à la racine",
     "download": "Télécharger",
     "delete": "Supprimer",
     "downloadItems": "Télécharger {{count}} éléments",

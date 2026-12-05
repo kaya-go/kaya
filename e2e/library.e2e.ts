@@ -361,3 +361,50 @@ test.describe('Unsaved changes after the open file is gone', () => {
     await expect(page.locator('.unsaved-changes-btn.save')).toHaveCount(0);
   });
 });
+
+test.describe('Library selection and clipboard', () => {
+  const selected = (row: ReturnType<Page['locator']>) => expect(row).toHaveClass(/\bselected\b/);
+  const notSelected = (row: ReturnType<Page['locator']>) =>
+    expect(row).not.toHaveClass(/\bselected\b/);
+
+  test('Cmd/Ctrl-click and Shift-click build a group', async ({ page }) => {
+    const a = await createFolder(page, 'Alpha');
+    const b = await createFolder(page, 'Bravo');
+    const c = await createFolder(page, 'Charlie');
+
+    await a.click();
+    await c.click({ modifiers: ['ControlOrMeta'] });
+    await selected(a);
+    await notSelected(b);
+    await selected(c);
+
+    // A modifier click on a selected row takes it out of the group.
+    await c.click({ modifiers: ['ControlOrMeta'] });
+    await selected(a);
+    await notSelected(c);
+
+    // Shift ranges from the last plain click.
+    await a.click();
+    await c.click({ modifiers: ['Shift'] });
+    await selected(a);
+    await selected(b);
+    await selected(c);
+  });
+
+  test('a folder copied into itself holds one copy', async ({ page }) => {
+    const folder = await createFolder(page, 'Joseki');
+    await createFolder(page, 'Fuseki');
+
+    await folder.click({ button: 'right' });
+    await page.locator('.library-context-menu-item', { hasText: 'Copy' }).click();
+    await folder.click({ button: 'right' });
+    await page.locator('.library-context-menu-item', { hasText: /^Paste$/ }).click();
+
+    await folder.dblclick();
+    const rows = page.locator('.library-tree-node', { hasText: 'Joseki' });
+    await expect(rows).toHaveCount(2);
+    // The copy is the folder as it was: empty, not a copy of itself.
+    await rows.nth(1).dblclick();
+    await expect(rows).toHaveCount(2);
+  });
+});

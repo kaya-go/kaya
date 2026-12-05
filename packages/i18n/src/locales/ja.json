@@ -328,6 +328,7 @@
     "copy": "コピー",
     "cut": "切り取り",
     "paste": "貼り付け",
+    "pasteToRoot": "ルートに貼り付け",
     "download": "ダウンロード",
     "delete": "削除",
     "downloadItems": "{{count}}件をダウンロード",

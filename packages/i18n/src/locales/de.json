@@ -328,6 +328,7 @@
     "copy": "Kopieren",
     "cut": "Ausschneiden",
     "paste": "Einfügen",
+    "pasteToRoot": "In Stammverzeichnis einfügen",
     "download": "Herunterladen",
     "delete": "Löschen",
     "downloadItems": "{{count}} herunterladen",

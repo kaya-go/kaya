@@ -129,6 +129,9 @@ export const LibraryContextMenu: React.FC<LibraryContextMenuProps> = ({
             onCopy={onCopy}
             onCut={onCut}
             onPaste={() => onPaste(pasteParentId(contextMenu.item))}
+            onPasteToRoot={
+              pasteParentId(contextMenu.item) === null ? undefined : () => onPaste(null)
+            }
             onClose={onClose}
           />
           <div className="library-context-menu-separator" />
@@ -191,6 +194,7 @@ export const LibraryContextMenu: React.FC<LibraryContextMenuProps> = ({
                   onCopy={onCopy}
                   onCut={onCut}
                   onPaste={() => onPaste(pasteParentId(item))}
+                  onPasteToRoot={pasteParentId(item) === null ? undefined : () => onPaste(null)}
                   onClose={onClose}
                 />
                 <div
@@ -250,18 +254,24 @@ function MenuCommand({
   );
 }
 
-/** Cut, copy, and paste. Paste stays visible and does nothing until something was cut or copied. */
+/**
+ * Cut, copy, and paste. Paste stays visible and does nothing until something
+ * was cut or copied. Inside a folder, Paste to Root is the way out on touch
+ * screens, where there is no drag and the root may show no empty space.
+ */
 function ClipboardCommands({
   canPaste,
   onCopy,
   onCut,
   onPaste,
+  onPasteToRoot,
   onClose,
 }: {
   canPaste: boolean;
   onCopy: () => void;
   onCut: () => void;
   onPaste: () => void;
+  onPasteToRoot?: () => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -287,6 +297,13 @@ function ClipboardCommands({
         disabled={!canPaste}
         onClick={() => run(onPaste)}
       />
+      {onPasteToRoot && canPaste && (
+        <MenuCommand
+          icon={<LuClipboardPaste size={14} />}
+          label={t('library.pasteToRoot')}
+          onClick={() => run(onPasteToRoot)}
+        />
+      )}
     </>
   );
 }

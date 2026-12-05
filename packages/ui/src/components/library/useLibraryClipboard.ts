@@ -24,7 +24,10 @@ export function useLibraryClipboard() {
   const { t } = useTranslation();
   const { showToast } = useToast();
   const { items, duplicateItems, moveItems } = useLibrary();
-  const [clipboard, setClipboard] = useState<LibraryClipboard | null>(null);
+  const [remembered, setClipboard] = useState<LibraryClipboard | null>(null);
+  // Only what is still in the library: a deleted source, or a cleared library,
+  // leaves nothing to paste rather than a paste that fails every time.
+  const clipboard = useMemo(() => liveClipboard(remembered, items), [remembered, items]);
 
   const remember = useCallback(
     (mode: LibraryClipboard['mode'], ids: readonly LibraryItemId[]) => {
@@ -75,4 +78,15 @@ export function useLibraryClipboard() {
   );
 
   return { canPaste: clipboard !== null, cutIds, copy, cut, paste };
+}
+
+function liveClipboard(
+  clipboard: LibraryClipboard | null,
+  items: readonly { id: LibraryItemId }[]
+): LibraryClipboard | null {
+  if (!clipboard) return null;
+  const present = new Set(items.map(item => item.id));
+  const ids = clipboard.ids.filter(id => present.has(id));
+  if (ids.length === clipboard.ids.length) return clipboard;
+  return ids.length > 0 ? { ...clipboard, ids } : null;
 }

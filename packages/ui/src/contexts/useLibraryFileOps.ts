@@ -1,18 +1,8 @@
 import { useCallback } from 'react';
-import type {
-  LibraryFile,
-  LibraryFolder,
-  LibraryItem,
-  LibraryItemId,
-  ImportResult,
-} from '@kaya/game-library';
+import type { LibraryItem, LibraryItemId, ImportResult } from '@kaya/game-library';
 import { getLibraryStorage } from '@kaya/game-library';
-import { makeUniqueName } from '@kaya/game-library';
 import type { DuplicateResult } from './library-types';
-
-/** "game.sgf" -> "game (copy).sgf", "Joseki" -> "Joseki (copy)". */
-const copyName = (name: string): string =>
-  name.toLowerCase().endsWith('.sgf') ? `${name.slice(0, -4)} (copy).sgf` : `${name} (copy)`;
+import { duplicateLibraryItems } from '../utils/libraryDuplicate';
 
 interface UseLibraryFileOpsParams {
   refresh: () => Promise<void>;
@@ -211,60 +201,12 @@ export function useLibraryFileOps({ refresh, setError }: UseLibraryFileOpsParams
     [downloadFile, downloadFolder, setError]
   );
 
-  // A copy of what is stored: checked as stored content, so a game v0.4.18
-  // stored with parts that cannot be read is copied as it is. A failing item
-  // is counted and the rest still copied, so a folder is never left half-made.
-  // It never throws: every failure is in the result.
   const duplicateItems = useCallback(
     async (
       ids: LibraryItemId[],
       destinationParentId?: LibraryItemId | null
     ): Promise<DuplicateResult> => {
-      const storage = getLibraryStorage();
-      const result: DuplicateResult = { copies: [], failures: [] };
-
-      const attempt = async <T>(name: string, copy: () => Promise<T>): Promise<T | null> => {
-        try {
-          return await copy();
-        } catch (cause) {
-          result.failures.push({ name, cause });
-          return null;
-        }
-      };
-      const copyFile = (file: LibraryFile, name: string, parentId: LibraryItemId | null) =>
-        storage.createFile({ name, content: file.content, parentId, validation: 'tolerant' });
-      const copyFolderContents = async (source: LibraryFolder, destId: LibraryItemId) => {
-        const children = await attempt(source.name, () => storage.getItems(source.id));
-        for (const child of children ?? []) {
-          if (child.type === 'file') {
-            await attempt(child.name, () => copyFile(child, child.name, destId));
-            continue;
-          }
-          const folder = await attempt(child.name, () =>
-            storage.createFolder({ name: child.name, parentId: destId })
-          );
-          if (folder) await copyFolderContents(child, folder.id);
-        }
-      };
-      const duplicate = async (item: LibraryItem): Promise<LibraryItem> => {
-        // No destination: beside the source. null is a paste into the root.
-        const parentId = destinationParentId === undefined ? item.parentId : destinationParentId;
-        const siblings = await storage.getItems(parentId);
-        // Beside the original, "(copy)" keeps the two apart. A paste into
-        // another folder keeps the name and only uniquifies a collision.
-        const base = parentId === item.parentId ? copyName(item.name) : item.name;
-        const name = makeUniqueName(base, siblings);
-        if (item.type === 'file') return copyFile(item, name, parentId);
-        const folder = await storage.createFolder({ name, parentId });
-        await copyFolderContents(item, folder.id);
-        return folder;
-      };
-
-      for (const id of ids) {
-        const item = await attempt(id, () => storage.getItem(id));
-        const copy = item && (await attempt(item.name, () => duplicate(item)));
-        if (copy) result.copies.push(copy);
-      }
+      const result = await duplicateLibraryItems(getLibraryStorage(), ids, destinationParentId);
       await refresh();
       return result;
     },

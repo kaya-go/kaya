@@ -22,8 +22,18 @@ interface LibraryTreeClipboard {
   paste: (parentId: LibraryItemId | null) => Promise<void>;
 }
 
-/** Same keys the board uses for move / branch nav — keep them on the tree. */
-const TREE_NAV_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End']);
+/** Keys the board also listens to (move / branch nav, play at the cursor) — keep them on the tree. */
+const TREE_NAV_KEYS = new Set([
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+  'Home',
+  'End',
+  'PageUp',
+  'PageDown',
+  ' ',
+]);
 
 export function useLibraryTreeKeys(
   treeRef: RefObject<TreeApi<TreeNode> | null>,
