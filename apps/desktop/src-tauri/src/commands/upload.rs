@@ -152,14 +152,25 @@ pub struct CacheResult {
 /// Blocking: a model is 70 to 280 MB, so call it from `spawn_blocking`.
 fn sha256_base64url(path: &std::path::Path) -> Result<String, String> {
     use sha2::{Digest, Sha256};
+    use std::io::BufRead;
 
     let file = File::open(path).map_err(|e| format!("Failed to open cached model: {}", e))?;
     // The read buffer lives on the heap: a megabyte on the stack is half of a
     // runtime worker's.
     let mut reader = std::io::BufReader::with_capacity(1024 * 1024, file);
     let mut hasher = Sha256::new();
-    std::io::copy(&mut reader, &mut hasher)
-        .map_err(|e| format!("Failed to hash cached model: {}", e))?;
+    // sha2 0.11 no longer implements `io::Write`, so `io::copy` cannot feed it.
+    loop {
+        let chunk = reader
+            .fill_buf()
+            .map_err(|e| format!("Failed to hash cached model: {}", e))?;
+        if chunk.is_empty() {
+            break;
+        }
+        hasher.update(chunk);
+        let read = chunk.len();
+        reader.consume(read);
+    }
     Ok(Base64Engine::encode(
         &base64::engine::general_purpose::URL_SAFE_NO_PAD,
         hasher.finalize(),
