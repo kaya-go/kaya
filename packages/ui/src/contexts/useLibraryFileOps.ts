@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import type { LibraryItem, LibraryItemId, ImportResult } from '@kaya/game-library';
+import type { LibraryItemMeta, LibraryItemId, ImportResult } from '@kaya/game-library';
 import { getLibraryStorage } from '@kaya/game-library';
 import type { DuplicateResult } from './library-types';
 import { duplicateLibraryItems } from '../utils/libraryDuplicate';
@@ -42,7 +42,10 @@ export function useLibraryFileOps({ refresh, setError }: UseLibraryFileOpsParams
     const item = await storage.getItem(id);
     if (!item || item.type !== 'file') return;
 
-    const blob = new Blob([item.content], { type: 'application/x-go-sgf' });
+    const sgf = await storage.getSgf(id);
+    if (sgf == null) return;
+
+    const blob = new Blob([sgf], { type: 'application/x-go-sgf' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -68,7 +71,7 @@ export function useLibraryFileOps({ refresh, setError }: UseLibraryFileOpsParams
 
         const pathMap = new Map<LibraryItemId, string>();
 
-        const isDescendantOf = (item: LibraryItem, ancestorId: LibraryItemId): boolean => {
+        const isDescendantOf = (item: LibraryItemMeta, ancestorId: LibraryItemId): boolean => {
           if (item.parentId === ancestorId) return true;
           // Empty string (ROOT_FOLDER_ID) is falsy; stop at the library root.
           if (!item.parentId) return false;
@@ -76,7 +79,7 @@ export function useLibraryFileOps({ refresh, setError }: UseLibraryFileOpsParams
           return parent ? isDescendantOf(parent, ancestorId) : false;
         };
 
-        const buildRelativePath = (item: LibraryItem): string => {
+        const buildRelativePath = (item: LibraryItemMeta): string => {
           if (pathMap.has(item.id)) {
             return pathMap.get(item.id)!;
           }
@@ -99,7 +102,9 @@ export function useLibraryFileOps({ refresh, setError }: UseLibraryFileOpsParams
             const filename = item.name.toLowerCase().endsWith('.sgf')
               ? fullPath
               : `${fullPath}.sgf`;
-            zip.file(filename, item.content);
+            const sgf = await storage.getSgf(item.id);
+            if (sgf == null) continue;
+            zip.file(filename, sgf);
           }
         }
 
@@ -158,15 +163,17 @@ export function useLibraryFileOps({ refresh, setError }: UseLibraryFileOpsParams
           return !ids.some(otherId => otherId !== id && isDescendantOf(id, otherId));
         });
 
-        const addFolderToZip = (folderId: LibraryItemId, basePath: string) => {
+        const addFolderToZip = async (folderId: LibraryItemId, basePath: string) => {
           const children = allItems.filter(item => item.parentId === folderId);
           for (const child of children) {
             const path = basePath + '/' + child.name;
             if (child.type === 'file') {
               const filename = child.name.toLowerCase().endsWith('.sgf') ? path : `${path}.sgf`;
-              zip.file(filename, child.content);
+              const sgf = await storage.getSgf(child.id);
+              if (sgf == null) continue;
+              zip.file(filename, sgf);
             } else {
-              addFolderToZip(child.id, path);
+              await addFolderToZip(child.id, path);
             }
           }
         };
@@ -179,9 +186,11 @@ export function useLibraryFileOps({ refresh, setError }: UseLibraryFileOpsParams
             const filename = item.name.toLowerCase().endsWith('.sgf')
               ? item.name
               : `${item.name}.sgf`;
-            zip.file(filename, item.content);
+            const sgf = await storage.getSgf(item.id);
+            if (sgf == null) continue;
+            zip.file(filename, sgf);
           } else {
-            addFolderToZip(item.id, item.name);
+            await addFolderToZip(item.id, item.name);
           }
         }
 

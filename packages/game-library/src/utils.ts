@@ -5,7 +5,13 @@
  */
 
 import { parse, parseStrict, parseTolerant, type SgfDefect } from '@kaya/sgf';
-import type { LibraryItem, LibraryItemId, LibraryStats, SGFMetadata, SgfValidation } from './types';
+import type {
+  LibraryItemMeta,
+  LibraryItemId,
+  LibraryStats,
+  SGFMetadata,
+  SgfValidation,
+} from './types';
 
 /**
  * Virtual root folder id. Items at the library root store this as `parentId`.
@@ -224,7 +230,7 @@ export function makeUniqueName(
 }
 
 /** Counts and total size of a list of library items. */
-export function computeLibraryStats(items: LibraryItem[]): LibraryStats {
+export function computeLibraryStats(items: LibraryItemMeta[]): LibraryStats {
   let totalFiles = 0;
   let totalFolders = 0;
   let totalSize = 0;

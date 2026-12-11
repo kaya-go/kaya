@@ -15,7 +15,7 @@ import { useTranslation } from 'react-i18next';
 import { LuFolder, LuFile, LuChevronRight, LuFolderOpen } from 'react-icons/lu';
 import { useLibrary } from '../../contexts/LibraryContext';
 import { useGameTreeFile } from '../../contexts/selectors';
-import type { LibraryItem, LibraryItemId } from '@kaya/game-library';
+import type { LibraryItemMeta, LibraryItemId } from '@kaya/game-library';
 import { formatFileSize } from '@kaya/game-library';
 import { LibraryRenameInput } from './LibraryRenameInput';
 import { useOpenLibraryFile } from './useOpenLibraryFile';
@@ -24,7 +24,7 @@ export interface TreeNode {
   id: string;
   name: string;
   children?: TreeNode[];
-  data: LibraryItem;
+  data: LibraryItemMeta;
 }
 
 export const DragPreview: React.FC<DragPreviewProps> = ({ mouse, isDragging, dragIds }) => {
@@ -52,7 +52,7 @@ export const DragPreview: React.FC<DragPreviewProps> = ({ mouse, isDragging, dra
 };
 
 interface LibraryTreeNodeContextValue {
-  handleContextMenu: (e: React.MouseEvent, item: LibraryItem) => void;
+  handleContextMenu: (e: React.MouseEvent, item: LibraryItemMeta) => void;
   loadedFileAncestorIds: Set<LibraryItemId>;
   cutIds: Set<LibraryItemId>;
   /** Click bookkeeping is shared by every row: ranges and double-click detection. */
@@ -64,7 +64,7 @@ interface LibraryTreeNodeContextValue {
 const LibraryTreeNodeContext = createContext<LibraryTreeNodeContextValue | null>(null);
 
 export interface LibraryTreeNodeProviderProps {
-  handleContextMenu: (e: React.MouseEvent, item: LibraryItem) => void;
+  handleContextMenu: (e: React.MouseEvent, item: LibraryItemMeta) => void;
   loadedFileAncestorIds: Set<LibraryItemId>;
   cutIds: Set<LibraryItemId>;
   children: React.ReactNode;

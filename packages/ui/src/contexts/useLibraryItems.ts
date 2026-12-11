@@ -4,7 +4,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { LibraryItem, LibraryStats } from '@kaya/game-library';
+import type { LibraryItemMeta, LibraryStats } from '@kaya/game-library';
 import {
   computeLibraryStats,
   getLibraryStorage,
@@ -14,7 +14,7 @@ import {
 export function useLibraryItems() {
   const [isInitialized, setIsInitialized] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
-  const [items, setItems] = useState<LibraryItem[]>([]);
+  const [items, setItems] = useState<LibraryItemMeta[]>([]);
   const [stats, setStats] = useState<LibraryStats | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -68,7 +68,7 @@ export function useLibraryItems() {
 
   // Apply an edit before storage returns. Bump the refresh token first, so a
   // read that started earlier cannot write the old list back over this one.
-  const patchItems = useCallback((patch: (items: LibraryItem[]) => LibraryItem[]) => {
+  const patchItems = useCallback((patch: (items: LibraryItemMeta[]) => LibraryItemMeta[]) => {
     latestRefresh.current += 1;
     setItems(prev => patch(prev));
   }, []);

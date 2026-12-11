@@ -222,9 +222,15 @@ export function LibraryProvider({
       return false;
     }
 
+    const stored = await storage.getSgf(loadedFileId);
+    if (stored == null) {
+      setLoadedFileId(null);
+      return false;
+    }
+
     // A collection keeps its other games as stored, damaged or not, so the
     // text is checked as stored content.
-    await storage.updateFile(loadedFileId, storedGameSave(existingFile.content, content), {
+    await storage.updateFile(loadedFileId, storedGameSave(stored, content), {
       validation: 'tolerant',
     });
     await refresh();
@@ -298,12 +304,13 @@ export function LibraryProvider({
       const item = await storage.getItem(id);
       if (!item || item.type !== 'file' || !onFileOpen) return [];
 
+      const sgf = await storage.getSgf(id);
+      if (sgf == null) return [];
+
       const nameWithExt = item.name.toLowerCase().endsWith('.sgf') ? item.name : `${item.name}.sgf`;
       // Marked as the open file only once the editor has it: a content the
       // editor refuses leaves the game in place, under its own name.
-      const defects = await openStoredGame(item.content, content =>
-        onFileOpen(content, nameWithExt)
-      );
+      const defects = await openStoredGame(sgf, content => onFileOpen(content, nameWithExt));
       setLoadedFileId(id);
       return defects;
     },

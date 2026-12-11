@@ -39,7 +39,7 @@ also accepts the legacy `name.sgf (n)` spelling and repairs it on the way in
 (`normalizeImportedSGFName`), so archives already exported with the old scheme
 restore correctly.
 
-Mutators go through one `mutateItem` helper that issues the `get` and the `put`
+Mutators go through one `mutateMeta` helper that issues the `get` and the `put`
 on the same `readwrite` transaction, so a concurrent write can no longer be
 silently reverted.
 

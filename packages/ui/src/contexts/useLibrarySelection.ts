@@ -1,8 +1,8 @@
 import { useState, useCallback } from 'react';
-import { ROOT_FOLDER_ID, type LibraryItem, type LibraryItemId } from '@kaya/game-library';
+import { ROOT_FOLDER_ID, type LibraryItemMeta, type LibraryItemId } from '@kaya/game-library';
 import { collapseId, expandId, sameIdSet } from '../utils/librarySelection';
 
-export function useLibrarySelection(items: LibraryItem[]) {
+export function useLibrarySelection(items: LibraryItemMeta[]) {
   const [selectedId, setSelectedId] = useState<LibraryItemId | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<LibraryItemId>>(new Set());
   const [expandedIds, setExpandedIds] = useState<Set<LibraryItemId>>(new Set());
@@ -34,10 +34,10 @@ export function useLibrarySelection(items: LibraryItem[]) {
     });
   }, []);
 
-  const getVisibleItemsInOrder = useCallback((): LibraryItem[] => {
-    const result: LibraryItem[] = [];
+  const getVisibleItemsInOrder = useCallback((): LibraryItemMeta[] => {
+    const result: LibraryItemMeta[] = [];
 
-    const sortItems = (itemList: LibraryItem[]) => {
+    const sortItems = (itemList: LibraryItemMeta[]) => {
       return [...itemList].sort((a, b) => {
         if (a.type !== b.type) {
           return a.type === 'folder' ? -1 : 1;

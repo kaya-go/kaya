@@ -16,7 +16,7 @@ import { useTranslation } from 'react-i18next';
 import { useLibrary } from '../../contexts/LibraryContext';
 import { buildSGF } from '@kaya/board-recognition';
 import { decodeSgf } from '@kaya/sgf';
-import { ROOT_FOLDER_ID, type LibraryItem, type LibraryItemId } from '@kaya/game-library';
+import { ROOT_FOLDER_ID, type LibraryItemMeta, type LibraryItemId } from '@kaya/game-library';
 import { contextMenuSelection } from '../../utils/librarySelection';
 import type { TreeNode } from './LibraryTreeNode';
 import type { ConfirmDialogState } from './LibraryDialogs';
@@ -33,7 +33,7 @@ const IMAGE_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp', '.bmp'];
 export interface ContextMenuState {
   x: number;
   y: number;
-  item: LibraryItem | null;
+  item: LibraryItemMeta | null;
 }
 
 export function useLibraryActions(treeRef: RefObject<TreeApi<TreeNode> | null>) {
@@ -169,7 +169,7 @@ export function useLibraryActions(treeRef: RefObject<TreeApi<TreeNode> | null>) 
   );
 
   const handleContextMenu = useCallback(
-    (e: MouseEvent, item: LibraryItem) => {
+    (e: MouseEvent, item: LibraryItemMeta) => {
       e.preventDefault();
       e.stopPropagation();
       // The menu describes the selection. A row outside it becomes the selection;
@@ -248,7 +248,7 @@ export function useLibraryActions(treeRef: RefObject<TreeApi<TreeNode> | null>) 
   // node.edit() sets the tree's editing id. canDrag is false while that is set,
   // so a drag inside the rename field selects text instead of moving the row.
   const startRename = useCallback(
-    (item: LibraryItem) => {
+    (item: LibraryItemMeta) => {
       setContextMenu(null);
       void treeRef.current?.edit(item.id);
     },
@@ -256,7 +256,7 @@ export function useLibraryActions(treeRef: RefObject<TreeApi<TreeNode> | null>) 
   );
 
   const handleDelete = useCallback(
-    (item: LibraryItem) => {
+    (item: LibraryItemMeta) => {
       const title = item.type === 'folder' ? t('library.deleteFolder') : t('library.deleteFile');
       const message =
         item.type === 'folder'
@@ -317,7 +317,7 @@ export function useLibraryActions(treeRef: RefObject<TreeApi<TreeNode> | null>) 
   }, [items.length, clearLibrary, t]);
 
   const handleOpen = useCallback(
-    (item: LibraryItem) => {
+    (item: LibraryItemMeta) => {
       if (item.type === 'file') {
         openFile(item.id);
       } else {

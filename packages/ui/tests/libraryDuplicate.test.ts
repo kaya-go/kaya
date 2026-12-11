@@ -1,14 +1,15 @@
 import { describe, expect, test } from 'bun:test';
-import { ROOT_FOLDER_ID, type LibraryItem, type LibraryItemId } from '@kaya/game-library';
+import { ROOT_FOLDER_ID, type LibraryItemMeta, type LibraryItemId } from '@kaya/game-library';
 import { duplicateLibraryItems, type DuplicateStorage } from '../src/utils/libraryDuplicate';
 
 /** Storage in memory. Refuses to grow past a bound, so a copy that never ends fails. */
 function memoryStorage() {
-  const items = new Map<LibraryItemId, LibraryItem>();
+  const items = new Map<LibraryItemId, LibraryItemMeta>();
+  const sgfById = new Map<LibraryItemId, string>();
   let next = 0;
   const add = (item: Record<string, unknown>) => {
     if (items.size >= 100) throw new Error('copy never ends');
-    const stored = { id: `i${++next}`, ...item } as unknown as LibraryItem;
+    const stored = { id: `i${++next}`, ...item } as unknown as LibraryItemMeta;
     items.set(stored.id, stored);
     return stored;
   };
@@ -16,8 +17,16 @@ function memoryStorage() {
     getItem: async id => items.get(id) ?? null,
     getItems: async parentId =>
       [...items.values()].filter(item => item.parentId === (parentId ?? ROOT_FOLDER_ID)),
-    createFile: async ({ name, content, parentId }) =>
-      add({ type: 'file', name, content, parentId: parentId ?? ROOT_FOLDER_ID }) as never,
+    getSgf: async id => sgfById.get(id) ?? null,
+    createFile: async ({ name, content, parentId }) => {
+      const stored = add({
+        type: 'file',
+        name,
+        parentId: parentId ?? ROOT_FOLDER_ID,
+      });
+      sgfById.set(stored.id, content);
+      return stored as never;
+    },
     createFolder: async ({ name, parentId }) =>
       add({ type: 'folder', name, parentId: parentId ?? ROOT_FOLDER_ID }) as never,
   };
@@ -26,14 +35,15 @@ function memoryStorage() {
     [...items.values()]
       .filter(item => item.parentId === parentId)
       .map(item => (item.type === 'folder' ? { [item.name]: tree(item.id) } : item.name));
-  return { storage, add, tree };
+  return { storage, add, sgfById, tree };
 }
 
 function joseki() {
   const memory = memoryStorage();
   const folder = memory.add({ type: 'folder', name: 'Joseki', parentId: ROOT_FOLDER_ID });
   const sub = memory.add({ type: 'folder', name: '3-3', parentId: folder.id });
-  memory.add({ type: 'file', name: 'a.sgf', content: '(;)', parentId: folder.id });
+  const file = memory.add({ type: 'file', name: 'a.sgf', parentId: folder.id });
+  memory.sgfById.set(file.id, '(;)');
   return { ...memory, folder, sub };
 }
 

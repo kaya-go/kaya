@@ -19,7 +19,6 @@ const file = (id: string, name: string, parentId: string): LibraryFile => ({
   parentId,
   createdAt: 0,
   updatedAt: 0,
-  content: '',
   metadata: {},
   size: 0,
 });

@@ -8,7 +8,7 @@
 import type JSZipType from 'jszip';
 import { decodeSgf } from '@kaya/sgf';
 import type {
-  LibraryItem,
+  LibraryItemMeta,
   LibraryFile,
   LibraryFolder,
   LibraryItemId,
@@ -23,7 +23,8 @@ import { normalizeImportedSGFName, ROOT_FOLDER_ID, validateSGF } from './utils';
  * Interface for storage operations needed by ZIP import/export.
  */
 export interface ZipStorageOperations {
-  getAllItems(): Promise<LibraryItem[]>;
+  getAllItems(): Promise<LibraryItemMeta[]>;
+  getSgf(id: LibraryItemId): Promise<string | null>;
   createFile(options: CreateFileOptions): Promise<LibraryFile>;
   createFolder(options: CreateFolderOptions): Promise<LibraryFolder>;
 }
@@ -148,7 +149,7 @@ export async function exportStorageToZip(storage: ZipStorageOperations): Promise
 
     // Build path map for folders
     const pathMap = new Map<LibraryItemId, string>();
-    const buildPath = (item: LibraryItem): string => {
+    const buildPath = (item: LibraryItemMeta): string => {
       if (pathMap.has(item.id)) {
         return pathMap.get(item.id)!;
       }
@@ -168,8 +169,12 @@ export async function exportStorageToZip(storage: ZipStorageOperations): Promise
     for (const item of allItems) {
       const path = buildPath(item);
       if (item.type === 'file') {
+        const sgf = await storage.getSgf(item.id);
+        if (sgf == null) {
+          throw new Error(`Missing SGF content for library file ${item.id}`);
+        }
         // File names already include .sgf extension
-        zip.file(path, item.content);
+        zip.file(path, sgf);
       } else {
         // Folders need their own entry, otherwise an empty one has nothing to
         // carry it into the archive and does not come back on import.

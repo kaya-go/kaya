@@ -14,24 +14,24 @@ import {
   LuScissors,
   LuClipboardPaste,
 } from 'react-icons/lu';
-import { ROOT_FOLDER_ID, type LibraryItem, type LibraryItemId } from '@kaya/game-library';
+import { ROOT_FOLDER_ID, type LibraryItemMeta, type LibraryItemId } from '@kaya/game-library';
 import { pasteParentId } from '../../utils/libraryClipboard';
 
 interface ContextMenuState {
   x: number;
   y: number;
-  item: LibraryItem | null;
+  item: LibraryItemMeta | null;
 }
 
 export interface LibraryContextMenuProps {
   contextMenu: ContextMenuState;
   selectedIds: Set<LibraryItemId>;
-  onOpen: (item: LibraryItem) => void;
+  onOpen: (item: LibraryItemMeta) => void;
   onNewFolder: (parentId: LibraryItemId) => void;
-  onStartRename: (item: LibraryItem) => void;
+  onStartRename: (item: LibraryItemMeta) => void;
   onBatchDownload: (ids: LibraryItemId[]) => void;
   onBatchDelete: (ids: LibraryItemId[]) => void;
-  onDelete: (item: LibraryItem) => void;
+  onDelete: (item: LibraryItemMeta) => void;
   onDownloadFile: (id: LibraryItemId) => void;
   onDownloadFolder: (id: LibraryItemId) => void;
   onCopy: () => void;

@@ -10,7 +10,7 @@
 
 import { useCallback, useEffect, useRef } from 'react';
 import type { NodeApi, TreeApi } from 'react-arborist';
-import type { LibraryItem, LibraryItemId } from '@kaya/game-library';
+import type { LibraryItemMeta, LibraryItemId } from '@kaya/game-library';
 import { sameIdSet } from '../../utils/librarySelection';
 import type { TreeNode } from './LibraryTreeNode';
 
@@ -18,7 +18,7 @@ import type { TreeNode } from './LibraryTreeNode';
 export const LIBRARY_SELECTION_LOCK = 'library-selection-lock';
 
 interface UseLibraryTreeBindingParams {
-  items: LibraryItem[];
+  items: LibraryItemMeta[];
   collapsed: boolean;
   selectedId: LibraryItemId | null;
   selectedIds: Set<LibraryItemId>;

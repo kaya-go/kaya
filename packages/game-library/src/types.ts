@@ -64,19 +64,25 @@ export interface LibraryFolder extends LibraryItemBase {
   itemCount: number;
 }
 
-/** A file (SGF game) in the library */
+/** A file (SGF game) in the library. SGF text lives in the `contents` store — use `getSgf`. */
 export interface LibraryFile extends LibraryItemBase {
   type: 'file';
-  /** SGF content */
-  content: string;
   /** Extracted metadata from SGF */
   metadata: SGFMetadata;
   /** File size in bytes */
   size: number;
 }
 
-/** Union type for any library item */
-export type LibraryItem = LibraryFolder | LibraryFile;
+/** One row in the `contents` object store (SGF text for a library file). */
+export interface LibraryContent {
+  /** Same id as the `LibraryFile` row in `meta` */
+  id: LibraryItemId;
+  /** SGF text */
+  sgf: string;
+}
+
+/** A row in the `meta` store (file or folder metadata; SGF lives in `contents`). */
+export type LibraryItemMeta = LibraryFolder | LibraryFile;
 
 /**
  * How content entering the library is checked: `strict` for a new file (it
@@ -165,13 +171,16 @@ export interface LibraryStorage {
   initialize(): Promise<void>;
 
   /** Get all items in a folder. Omit `parentId`, or pass `ROOT_FOLDER_ID`, for the root. */
-  getItems(parentId?: LibraryItemId): Promise<LibraryItem[]>;
+  getItems(parentId?: LibraryItemId): Promise<LibraryItemMeta[]>;
 
   /** Get all items recursively */
-  getAllItems(): Promise<LibraryItem[]>;
+  getAllItems(): Promise<LibraryItemMeta[]>;
 
   /** Get a single item by ID */
-  getItem(id: LibraryItemId): Promise<LibraryItem | null>;
+  getItem(id: LibraryItemId): Promise<LibraryItemMeta | null>;
+
+  /** SGF text for a file, or null when missing */
+  getSgf(id: LibraryItemId): Promise<string | null>;
 
   /** Create a new file */
   createFile(options: CreateFileOptions): Promise<LibraryFile>;
@@ -183,10 +192,10 @@ export interface LibraryStorage {
   updateFile(id: LibraryItemId, content: string, options?: UpdateFileOptions): Promise<LibraryFile>;
 
   /** Rename an item */
-  renameItem(options: RenameItemOptions): Promise<LibraryItem>;
+  renameItem(options: RenameItemOptions): Promise<LibraryItemMeta>;
 
   /** Move an item to a new parent */
-  moveItem(options: MoveItemOptions): Promise<LibraryItem>;
+  moveItem(options: MoveItemOptions): Promise<LibraryItemMeta>;
 
   /** Delete an item (and all children if folder) */
   deleteItem(id: LibraryItemId): Promise<void>;

@@ -6,7 +6,7 @@ import {
   makeUniqueName,
   type LibraryFile,
   type LibraryFolder,
-  type LibraryItem,
+  type LibraryItemMeta,
   type LibraryItemId,
   type LibraryStorage,
 } from '@kaya/game-library';
@@ -14,7 +14,7 @@ import type { DuplicateResult } from '../contexts/library-types';
 
 export type DuplicateStorage = Pick<
   LibraryStorage,
-  'getItem' | 'getItems' | 'createFile' | 'createFolder'
+  'getItem' | 'getItems' | 'getSgf' | 'createFile' | 'createFolder'
 >;
 
 /** "game.sgf" -> "game (copy).sgf", "Joseki" -> "Joseki (copy)". */
@@ -51,9 +51,13 @@ export async function duplicateLibraryItems(
     }
   };
   const copyFile = async (file: LibraryFile, name: string, parentId: LibraryItemId) => {
+    const sgf = await storage.getSgf(file.id);
+    if (sgf == null) {
+      throw new Error(`Missing SGF content for library file ${file.id}`);
+    }
     const copy = await storage.createFile({
       name,
-      content: file.content,
+      content: sgf,
       parentId,
       validation: 'tolerant',
     });
@@ -77,7 +81,7 @@ export async function duplicateLibraryItems(
       if (folder) await copyFolderContents(child, folder.id);
     }
   };
-  const duplicate = async (item: LibraryItem): Promise<LibraryItem> => {
+  const duplicate = async (item: LibraryItemMeta): Promise<LibraryItemMeta> => {
     const parentId = destinationParentId === undefined ? item.parentId : destinationParentId;
     const siblings = await storage.getItems(parentId);
     // Beside the original, "(copy)" keeps the two apart. A paste into another

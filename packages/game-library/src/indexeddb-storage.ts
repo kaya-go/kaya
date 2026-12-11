@@ -7,10 +7,11 @@
 
 import type {
   LibraryStorage,
-  LibraryItem,
+  LibraryItemMeta,
   LibraryFile,
   LibraryFolder,
   LibraryItemId,
+  LibraryContent,
   CreateFileOptions,
   CreateFolderOptions,
   MoveItemOptions,
@@ -34,7 +35,9 @@ import {
 import {
   openDatabase,
   migrateSgfExtensions,
-  getStore,
+  getMetaStore,
+  getContentsStore,
+  getStores,
   idbRequest,
   transactionDone,
 } from './indexeddb-db-init';
@@ -120,11 +123,11 @@ export class IndexedDBStorage implements LibraryStorage {
     await this.initialize();
   }
 
-  private getStoreFromDb(mode: IDBTransactionMode = 'readonly'): IDBObjectStore {
+  private requireDb(): IDBDatabase {
     if (!this.db) {
       throw new Error('Database not initialized. Please wait for initialization to complete.');
     }
-    return getStore(this.db, mode);
+    return this.db;
   }
 
   /**
@@ -135,21 +138,28 @@ export class IndexedDBStorage implements LibraryStorage {
    * readwrite transactions on a store, so doing both in one means the second
    * create sees the first. Duplicate names are not cosmetic - ZIP export
    * writes one entry per name, so the duplicates were dropped on the way out.
+   *
+   * When `sgf` is set, the matching `contents` row is written on the same
+   * transaction so a crash cannot leave a file meta without text (or the reverse).
    */
-  private async addWithUniqueName<T extends LibraryItem>(
+  private async addWithUniqueName<T extends LibraryItemMeta>(
     parentId: LibraryItemId,
     desiredName: string,
-    build: (uniqueName: string) => T
+    build: (uniqueName: string) => T,
+    sgf?: string
   ): Promise<T> {
-    const store = this.getStoreFromDb('readwrite');
-    const committed = transactionDone(store.transaction);
+    const { meta, contents, transaction } = getStores(this.requireDb(), 'readwrite');
+    const committed = transactionDone(transaction);
 
     // ROOT_FOLDER_ID (`''`) is indexed; no special-case scan for root.
-    const siblings = await idbRequest<LibraryItem[]>(store.index('parentId').getAll(parentId));
+    const siblings = await idbRequest<LibraryItemMeta[]>(meta.index('parentId').getAll(parentId));
 
     const item = build(makeUniqueName(desiredName, siblings));
-    // Same `store`, so the add rides the transaction the read was issued on.
-    await idbRequest(store.add(item));
+    await idbRequest(meta.add(item));
+    if (sgf !== undefined) {
+      const row: LibraryContent = { id: item.id, sgf };
+      await idbRequest(contents.add(row));
+    }
     await committed;
     return item;
   }
@@ -162,27 +172,27 @@ export class IndexedDBStorage implements LibraryStorage {
    * read before the first landed, so it silently reverts it. An autosave
    * racing a rename did exactly that, restoring the pre-save game content.
    */
-  private async mutateItem<T extends LibraryItem>(
+  private async mutateMeta<T extends LibraryItemMeta>(
     id: LibraryItemId,
-    transform: (current: LibraryItem) => T
+    transform: (current: LibraryItemMeta) => T
   ): Promise<T> {
-    const store = this.getStoreFromDb('readwrite');
-    const committed = transactionDone(store.transaction);
-    const current = await idbRequest<LibraryItem | null>(store.get(id));
+    const meta = getMetaStore(this.requireDb(), 'readwrite');
+    const committed = transactionDone(meta.transaction);
+    const current = await idbRequest<LibraryItemMeta | null>(meta.get(id));
     if (!current) {
       throw new Error('Item not found');
     }
     const updated = transform(current);
-    // Same `store`, so the put rides the transaction the get was issued on.
-    await idbRequest(store.put(updated));
+    // Same `meta`, so the put rides the transaction the get was issued on.
+    await idbRequest(meta.put(updated));
     await committed;
     return updated;
   }
 
-  async getItems(parentId: LibraryItemId = ROOT_FOLDER_ID): Promise<LibraryItem[]> {
+  async getItems(parentId: LibraryItemId = ROOT_FOLDER_ID): Promise<LibraryItemMeta[]> {
     await this.ensureInitialized();
-    const store = this.getStoreFromDb();
-    const items = await idbRequest<LibraryItem[]>(store.index('parentId').getAll(parentId));
+    const meta = getMetaStore(this.requireDb());
+    const items = await idbRequest<LibraryItemMeta[]>(meta.index('parentId').getAll(parentId));
 
     // Sort: folders first, then by name
     return items.sort((a, b) => {
@@ -193,17 +203,26 @@ export class IndexedDBStorage implements LibraryStorage {
     });
   }
 
-  async getAllItems(): Promise<LibraryItem[]> {
+  async getAllItems(): Promise<LibraryItemMeta[]> {
     await this.ensureInitialized();
-    const store = this.getStoreFromDb();
-    return idbRequest<LibraryItem[]>(store.getAll());
+    return idbRequest<LibraryItemMeta[]>(getMetaStore(this.requireDb()).getAll());
   }
 
-  async getItem(id: LibraryItemId): Promise<LibraryItem | null> {
+  async getItem(id: LibraryItemId): Promise<LibraryItemMeta | null> {
     await this.ensureInitialized();
-    const store = this.getStoreFromDb();
     // IndexedDB yields `undefined` for a missing key; the signature promises null.
-    return (await idbRequest<LibraryItem | undefined>(store.get(id))) ?? null;
+    return (
+      (await idbRequest<LibraryItemMeta | undefined>(getMetaStore(this.requireDb()).get(id))) ??
+      null
+    );
+  }
+
+  async getSgf(id: LibraryItemId): Promise<string | null> {
+    await this.ensureInitialized();
+    const row = await idbRequest<LibraryContent | undefined>(
+      getContentsStore(this.requireDb()).get(id)
+    );
+    return row?.sgf ?? null;
   }
 
   async createFile(options: CreateFileOptions): Promise<LibraryFile> {
@@ -225,10 +244,10 @@ export class IndexedDBStorage implements LibraryStorage {
         parentId,
         createdAt: timestamp,
         updatedAt: timestamp,
-        content,
         metadata,
         size: new Blob([content]).size,
-      })
+      }),
+      content
     );
 
     // Update parent folder's item count
@@ -274,25 +293,36 @@ export class IndexedDBStorage implements LibraryStorage {
     options: UpdateFileOptions = {}
   ): Promise<LibraryFile> {
     await this.ensureInitialized();
-    const item = await this.getItem(id);
-    if (!item || item.type !== 'file') {
-      throw new Error('File not found');
-    }
-
     validateSGF(content, options.validation);
 
     const metadata = extractSGFMetadata(content);
+    const size = new Blob([content]).size;
+    const timestamp = now();
 
-    return this.mutateItem<LibraryFile>(id, current => ({
-      ...(current as LibraryFile),
-      content,
+    // One transaction for meta + text: an autosave racing a rename must not
+    // revert either side, and a crash must not leave size/metadata pointing at
+    // a different sgf than `contents`.
+    const { meta, contents, transaction } = getStores(this.requireDb(), 'readwrite');
+    const committed = transactionDone(transaction);
+    const current = await idbRequest<LibraryItemMeta | undefined>(meta.get(id));
+    if (!current || current.type !== 'file') {
+      throw new Error('File not found');
+    }
+
+    const updated: LibraryFile = {
+      ...current,
       metadata,
-      size: new Blob([content]).size,
-      updatedAt: now(),
-    }));
+      size,
+      updatedAt: timestamp,
+    };
+    await idbRequest(meta.put(updated));
+    const row: LibraryContent = { id, sgf: content };
+    await idbRequest(contents.put(row));
+    await committed;
+    return updated;
   }
 
-  async renameItem(options: RenameItemOptions): Promise<LibraryItem> {
+  async renameItem(options: RenameItemOptions): Promise<LibraryItemMeta> {
     await this.ensureInitialized();
     const { itemId, newName } = options;
 
@@ -306,14 +336,14 @@ export class IndexedDBStorage implements LibraryStorage {
     const sanitizedName = sanitizeFilename(newName);
     const uniqueName = makeUniqueName(sanitizedName, siblings, itemId);
 
-    return this.mutateItem(itemId, current => ({
+    return this.mutateMeta(itemId, current => ({
       ...current,
       name: uniqueName,
       updatedAt: now(),
     }));
   }
 
-  async moveItem(options: MoveItemOptions): Promise<LibraryItem> {
+  async moveItem(options: MoveItemOptions): Promise<LibraryItemMeta> {
     await this.ensureInitialized();
     const { itemId, newParentId } = options;
 
@@ -336,7 +366,7 @@ export class IndexedDBStorage implements LibraryStorage {
     const newSiblings = await this.getItems(newParentId);
     const uniqueName = makeUniqueName(item.name, newSiblings, itemId);
 
-    const updatedItem = await this.mutateItem(itemId, current => ({
+    const updatedItem = await this.mutateMeta(itemId, current => ({
       ...current,
       name: uniqueName,
       parentId: newParentId,
@@ -371,9 +401,12 @@ export class IndexedDBStorage implements LibraryStorage {
       }
     }
 
-    const store = this.getStoreFromDb('readwrite');
-    const committed = transactionDone(store.transaction);
-    await idbRequest(store.delete(id));
+    const { meta, contents, transaction } = getStores(this.requireDb(), 'readwrite');
+    const committed = transactionDone(transaction);
+    await idbRequest(meta.delete(id));
+    if (item.type === 'file') {
+      await idbRequest(contents.delete(id));
+    }
     await committed;
 
     // Update parent folder's item count
@@ -399,9 +432,10 @@ export class IndexedDBStorage implements LibraryStorage {
 
   async clear(): Promise<void> {
     await this.ensureInitialized();
-    const store = this.getStoreFromDb('readwrite');
-    const committed = transactionDone(store.transaction);
-    await idbRequest(store.clear());
+    const { meta, contents, transaction } = getStores(this.requireDb(), 'readwrite');
+    const committed = transactionDone(transaction);
+    await idbRequest(meta.clear());
+    await idbRequest(contents.clear());
     await committed;
   }
 
@@ -413,7 +447,7 @@ export class IndexedDBStorage implements LibraryStorage {
 
     const children = await this.getItems(folderId);
 
-    await this.mutateItem<LibraryFolder>(folderId, current => ({
+    await this.mutateMeta<LibraryFolder>(folderId, current => ({
       ...(current as LibraryFolder),
       itemCount: children.length,
       updatedAt: now(),

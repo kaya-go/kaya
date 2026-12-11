@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import type {
   LibraryFile,
   LibraryFolder,
-  LibraryItem,
+  LibraryItemMeta,
   LibraryItemId,
   LibraryStats,
   ImportResult,
@@ -14,7 +14,7 @@ import type { SgfDefect } from '@kaya/sgf';
  * not stop it: the rest of the folder is still copied.
  */
 export interface DuplicateResult {
-  copies: LibraryItem[];
+  copies: LibraryItemMeta[];
   failures: Array<{ name: string; cause: unknown }>;
 }
 
@@ -24,7 +24,7 @@ export interface LibraryContextValue {
   /** Whether the library is loading */
   isLoading: boolean;
   /** All library items */
-  items: LibraryItem[];
+  items: LibraryItemMeta[];
   /** Currently selected item ID */
   selectedId: LibraryItemId | null;
   /** Currently selected item IDs (for multi-select) */

@@ -17,8 +17,14 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { describe, test, expect, beforeEach } from 'bun:test';
 import { IndexedDBStorage } from '../src/indexeddb-storage';
-import { DB_NAME, DB_VERSION, STORE_NAME } from '../src/indexeddb-db-init';
-import type { LibraryFile, LibraryFolder, LibraryItem } from '../src/types';
+import {
+  CONTENTS_STORE_NAME,
+  DB_NAME,
+  DB_VERSION,
+  META_STORE_NAME,
+  PARENT_NAME_INDEX,
+} from '../src/indexeddb-db-init';
+import type { LibraryFile, LibraryFolder, LibraryItemMeta } from '../src/types';
 
 // ============================================================================
 // Helpers
@@ -44,6 +50,12 @@ async function file(id: string): Promise<LibraryFile> {
   return item as LibraryFile;
 }
 
+async function sgfText(id: string): Promise<string> {
+  const sgf = await storage.getSgf(id);
+  expect(sgf).not.toBeNull();
+  return sgf as string;
+}
+
 async function folder(id: string): Promise<LibraryFolder> {
   const item = await storage.getItem(id);
   expect(item?.type).toBe('folder');
@@ -56,17 +68,22 @@ async function expectGone(id: string): Promise<void> {
 }
 
 /**
- * Write a record straight into the object store, bypassing IndexedDBStorage.
- * Used to plant data as an older version of Kaya would have left it.
+ * Write straight into the stores, bypassing IndexedDBStorage.
+ * Used to plant data as an older version of Kaya would have left it, or to
+ * adjust a current-schema row (meta in `meta`, optional SGF in `contents`).
  */
-function writeRawItem(item: LibraryItem): Promise<void> {
+function writeRawItem(item: LibraryItemMeta, sgf?: string): Promise<void> {
   return new Promise((resolve, reject) => {
     const open = indexedDB.open(DB_NAME, DB_VERSION);
     open.onerror = () => reject(open.error);
     open.onsuccess = () => {
       const db = open.result;
-      const tx = db.transaction(STORE_NAME, 'readwrite');
-      tx.objectStore(STORE_NAME).put(item);
+      const stores = sgf !== undefined ? [META_STORE_NAME, CONTENTS_STORE_NAME] : [META_STORE_NAME];
+      const tx = db.transaction(stores, 'readwrite');
+      tx.objectStore(META_STORE_NAME).put(item);
+      if (sgf !== undefined) {
+        tx.objectStore(CONTENTS_STORE_NAME).put({ id: item.id, sgf });
+      }
       tx.oncomplete = () => {
         db.close();
         resolve();
@@ -98,7 +115,8 @@ describe('files', () => {
     expect(created.name).toBe('my game.sgf');
     expect(created.type).toBe('file');
     expect(created.parentId).toBe('');
-    expect(created.content).toBe(content);
+    expect(await sgfText(created.id)).toBe(content);
+    expect('content' in created).toBe(false);
     expect(created.size).toBe(new Blob([content]).size);
     expect(created.metadata.gameName).toBe('Title');
     expect(created.metadata.result).toBe('B+R');
@@ -138,11 +156,11 @@ describe('files', () => {
 
     expect(updated.id).toBe(created.id);
     expect(updated.name).toBe('game.sgf');
-    expect(updated.content).toBe(newContent);
+    expect(await sgfText(updated.id)).toBe(newContent);
     expect(updated.metadata.moveCount).toBe(3);
     expect(updated.metadata.result).toBe('W+2.5');
     expect(updated.size).toBe(new Blob([newContent]).size);
-    expect((await file(created.id)).content).toBe(newContent);
+    expect(await sgfText(created.id)).toBe(newContent);
   });
 
   test('refuses to update a missing file, a folder, or with invalid SGF', async () => {
@@ -154,7 +172,7 @@ describe('files', () => {
     await expect(storage.updateFile(created.id, '')).rejects.toThrow('Invalid SGF content');
 
     // The failed writes left the original untouched.
-    expect((await file(created.id)).content).toBe(sgf());
+    expect(await sgfText(created.id)).toBe(sgf());
   });
 
   test('a new file must read whole; content already in a library may not', async () => {
@@ -166,7 +184,7 @@ describe('files', () => {
         /Unterminated property value|Unexpected content after a variation/
       );
       const kept = await storage.createFile({ name: 'kept.sgf', content, validation: 'tolerant' });
-      expect((await file(kept.id)).content).toBe(content);
+      expect(await sgfText(kept.id)).toBe(content);
     }
     await expect(
       storage.createFile({ name: 'junk.sgf', content: 'not a game', validation: 'tolerant' })
@@ -183,7 +201,7 @@ describe('files', () => {
       /Unexpected content after a variation/
     );
     await storage.updateFile(created.id, saved, { validation: 'tolerant' });
-    expect((await file(created.id)).content).toBe(saved);
+    expect(await sgfText(created.id)).toBe(saved);
   });
 
   test('deletes a file', async () => {
@@ -347,7 +365,7 @@ describe('concurrent writes', () => {
 
     const stored = await file(created.id);
     expect(stored.name).toBe('renamed.sgf');
-    expect(stored.content).toBe(autosaved);
+    expect(await sgfText(stored.id)).toBe(autosaved);
     expect(stored.metadata.moveCount).toBe(3);
   });
 
@@ -362,7 +380,7 @@ describe('concurrent writes', () => {
 
     const stored = await file(created.id);
     expect(stored.name).toBe('renamed.sgf');
-    expect(stored.content).toBe(autosaved);
+    expect(await sgfText(stored.id)).toBe(autosaved);
   });
 
   test('a move racing an update keeps both the new content and the new parent', async () => {
@@ -377,7 +395,7 @@ describe('concurrent writes', () => {
 
     const stored = await file(created.id);
     expect(stored.parentId).toBe(dir.id);
-    expect(stored.content).toBe(autosaved);
+    expect(await sgfText(stored.id)).toBe(autosaved);
   });
 
   test('back-to-back updates do not lose the last one', async () => {
@@ -393,9 +411,10 @@ describe('concurrent writes', () => {
     // Either write may win, but the record must be one of them in full - never
     // a mix of one write's content and another's metadata.
     const stored = await file(created.id);
-    expect([first, second]).toContain(stored.content);
-    expect(stored.metadata.moveCount).toBe(stored.content === first ? 2 : 3);
-    expect(stored.size).toBe(new Blob([stored.content]).size);
+    const body = await sgfText(stored.id);
+    expect([first, second]).toContain(body);
+    expect(stored.metadata.moveCount).toBe(body === first ? 2 : 3);
+    expect(stored.size).toBe(new Blob([body]).size);
   });
 });
 
@@ -563,18 +582,16 @@ describe('ZIP export and import', () => {
 
     const rootItems = await storage.getItems();
     expect(rootItems.map(i => i.name)).toEqual(['Joseki', 'root.sgf']);
-    expect((rootItems.find(i => i.name === 'root.sgf') as LibraryFile).content).toBe(rootContent);
+    expect(await sgfText(rootItems.find(i => i.name === 'root.sgf')!.id)).toBe(rootContent);
 
     const newJoseki = rootItems.find(i => i.name === 'Joseki')!;
     const josekiItems = await storage.getItems(newJoseki.id);
     expect(josekiItems.map(i => i.name)).toEqual(['Corner', 'ladder.sgf']);
-    expect((josekiItems.find(i => i.name === 'ladder.sgf') as LibraryFile).content).toBe(
-      ladderContent
-    );
+    expect(await sgfText(josekiItems.find(i => i.name === 'ladder.sgf')!.id)).toBe(ladderContent);
 
     const newCorner = josekiItems.find(i => i.name === 'Corner')!;
     expect(await namesIn(newCorner.id)).toEqual(['komoku.sgf']);
-    expect(((await storage.getItems(newCorner.id))[0] as LibraryFile).content).toBe(cornerContent);
+    expect(await sgfText((await storage.getItems(newCorner.id))[0].id)).toBe(cornerContent);
   });
 
   test('a duplicated file survives the round trip', async () => {
@@ -626,9 +643,10 @@ describe('ZIP export and import', () => {
 
     expect(imported.imported).toBe(1);
     const stored = (await storage.getItems())[0] as LibraryFile;
-    expect(stored.content).toContain('PB[柯洁]');
-    expect(stored.content).toContain('CA[UTF-8]');
-    expect(stored.content).not.toContain('\uFFFD');
+    const body = await sgfText(stored.id);
+    expect(body).toContain('PB[柯洁]');
+    expect(body).toContain('CA[UTF-8]');
+    expect(body).not.toContain('\uFFFD');
   });
 
   test('restores a backup holding games v0.4.18 stored, as written, and names them', async () => {
@@ -644,13 +662,12 @@ describe('ZIP export and import', () => {
       parentId: '',
       createdAt: at,
       updatedAt: at,
-      content,
       metadata: {},
       size: content.length,
     });
-    await writeRawItem(record('cut', 'cut.sgf', cut));
-    await writeRawItem(record('variation', 'variation.sgf', afterVariation));
-    await writeRawItem(record('good', 'good.sgf', good));
+    await writeRawItem(record('cut', 'cut.sgf', cut), cut);
+    await writeRawItem(record('variation', 'variation.sgf', afterVariation), afterVariation);
+    await writeRawItem(record('good', 'good.sgf', good), good);
 
     const archive = await exportedArchive();
     await storage.clear();
@@ -660,7 +677,10 @@ describe('ZIP export and import', () => {
     expect(imported.failed).toBe(0);
     expect(imported.withDefects.sort()).toEqual(['cut.sgf', 'variation.sgf']);
     const restored = (await storage.getItems()) as LibraryFile[];
-    expect(Object.fromEntries(restored.map(item => [item.name, item.content]))).toEqual({
+    const bodies = Object.fromEntries(
+      await Promise.all(restored.map(async item => [item.name, await sgfText(item.id)]))
+    );
+    expect(bodies).toEqual({
       'cut.sgf': cut,
       'good.sgf': good,
       'variation.sgf': afterVariation,
@@ -826,7 +846,7 @@ describe('writes that the browser aborts after the request succeeded', () => {
       await expect(storage.updateFile(created.id, sgf(['B[aa]', 'W[bb]']))).rejects.toBeDefined();
     });
 
-    expect((await file(created.id)).content).toBe(sgf(['B[aa]']));
+    expect(await sgfText(created.id)).toBe(sgf(['B[aa]']));
   });
 });
 
@@ -835,13 +855,13 @@ describe('writes that the browser aborts after the request succeeded', () => {
 // ============================================================================
 
 describe('DB upgrades', () => {
-  test('rewrites root parentId null to empty string so the index can find them', async () => {
-    // beforeEach left a v2 DB; plant a v1-shaped store instead.
+  test('v1 items: rewrites null parentId, splits content into contents, renames store to meta', async () => {
+    // beforeEach left a current-schema DB; plant a v1-shaped `items` store instead.
     globalThis.indexedDB = new IDBFactory();
     await new Promise<void>((resolve, reject) => {
       const open = indexedDB.open(DB_NAME, 1);
       open.onupgradeneeded = () => {
-        const store = open.result.createObjectStore(STORE_NAME, { keyPath: 'id' });
+        const store = open.result.createObjectStore('items', { keyPath: 'id' });
         store.createIndex('parentId', 'parentId', { unique: false });
         store.createIndex('type', 'type', { unique: false });
         store.createIndex('name', 'name', { unique: false });
@@ -850,9 +870,9 @@ describe('DB upgrades', () => {
       open.onerror = () => reject(open.error);
       open.onsuccess = () => {
         const db = open.result;
-        const tx = db.transaction(STORE_NAME, 'readwrite');
+        const tx = db.transaction('items', 'readwrite');
         const content = sgf();
-        tx.objectStore(STORE_NAME).put({
+        tx.objectStore('items').put({
           id: 'legacy-root',
           name: 'legacy.sgf',
           type: 'file',
@@ -877,5 +897,94 @@ describe('DB upgrades', () => {
     const roots = await storage.getItems();
     expect(roots.map(item => item.id)).toEqual(['legacy-root']);
     expect(roots[0].parentId).toBe('');
+    expect('content' in roots[0]).toBe(false);
+    expect(await sgfText('legacy-root')).toBe(sgf());
+  });
+
+  test('v1→v2: renames sibling name collisions before unique parentId_name', async () => {
+    globalThis.indexedDB = new IDBFactory();
+    await new Promise<void>((resolve, reject) => {
+      const open = indexedDB.open(DB_NAME, 1);
+      open.onupgradeneeded = () => {
+        const store = open.result.createObjectStore('items', { keyPath: 'id' });
+        store.createIndex('parentId', 'parentId', { unique: false });
+        store.createIndex('type', 'type', { unique: false });
+        store.createIndex('name', 'name', { unique: false });
+        store.createIndex('updatedAt', 'updatedAt', { unique: false });
+      };
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const db = open.result;
+        const tx = db.transaction('items', 'readwrite');
+        const content = sgf();
+        const items = tx.objectStore('items');
+        items.put({
+          id: 'keep',
+          name: 'dupe.sgf',
+          type: 'file',
+          parentId: null,
+          createdAt: 1,
+          updatedAt: 1,
+          content,
+          metadata: {},
+          size: content.length,
+        });
+        items.put({
+          id: 'rename',
+          name: 'dupe.sgf',
+          type: 'file',
+          parentId: null,
+          createdAt: 2,
+          updatedAt: 2,
+          content,
+          metadata: {},
+          size: content.length,
+        });
+        tx.oncomplete = () => {
+          db.close();
+          resolve();
+        };
+        tx.onerror = () => reject(tx.error);
+      };
+    });
+
+    storage = new IndexedDBStorage();
+    await storage.initialize();
+
+    const roots = await storage.getItems();
+    expect(
+      roots.map(r => ({ id: r.id, name: r.name })).sort((a, b) => a.id.localeCompare(b.id))
+    ).toEqual([
+      { id: 'keep', name: 'dupe.sgf' },
+      { id: 'rename', name: 'dupe (1).sgf' },
+    ]);
+
+    await new Promise<void>((resolve, reject) => {
+      const open = indexedDB.open(DB_NAME, DB_VERSION);
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const db = open.result;
+        const meta = db.transaction(META_STORE_NAME).objectStore(META_STORE_NAME);
+        expect(meta.indexNames.contains(PARENT_NAME_INDEX)).toBe(true);
+        expect(meta.index(PARENT_NAME_INDEX).unique).toBe(true);
+        db.close();
+        resolve();
+      };
+    });
+  });
+
+  test('fresh DB has unique parentId_name index', async () => {
+    await new Promise<void>((resolve, reject) => {
+      const open = indexedDB.open(DB_NAME, DB_VERSION);
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const db = open.result;
+        const meta = db.transaction(META_STORE_NAME).objectStore(META_STORE_NAME);
+        expect(meta.indexNames.contains(PARENT_NAME_INDEX)).toBe(true);
+        expect(meta.index(PARENT_NAME_INDEX).unique).toBe(true);
+        db.close();
+        resolve();
+      };
+    });
   });
 });

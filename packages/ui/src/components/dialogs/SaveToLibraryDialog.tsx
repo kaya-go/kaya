@@ -7,14 +7,14 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { LuFolder, LuFolderOpen, LuChevronRight, LuChevronDown } from 'react-icons/lu';
 import { useTranslation } from 'react-i18next';
-import { ROOT_FOLDER_ID, type LibraryItem, type LibraryItemId } from '@kaya/game-library';
+import { ROOT_FOLDER_ID, type LibraryItemMeta, type LibraryItemId } from '@kaya/game-library';
 import { useCloseOnBack } from '../../hooks/useCloseOnBack';
 import './SaveFileDialog.css';
 
 interface SaveToLibraryDialogProps {
   isOpen: boolean;
   defaultFileName: string;
-  libraryItems: LibraryItem[];
+  libraryItems: LibraryItemMeta[];
   selectedFolderId: string | null;
   onClose: () => void;
   onSave: (fileName: string, folderId: LibraryItemId) => void;
