@@ -2,7 +2,8 @@
  * IndexedDB ZIP Import/Export Operations
  *
  * Handles importing SGF files from ZIP archives and exporting
- * the library as a ZIP archive.
+ * the library as a ZIP archive. Analysis embed/extract stays in the UI;
+ * pass `readSgf` / `prepareSgf` hooks when needed.
  */
 
 import type JSZipType from 'jszip';
@@ -16,6 +17,7 @@ import type {
   CreateFolderOptions,
   ImportResult,
   ExportResult,
+  AnalysisInput,
 } from './types';
 import { normalizeImportedSGFName, ROOT_FOLDER_ID, validateSGF } from './utils';
 
@@ -29,12 +31,31 @@ export interface ZipStorageOperations {
   createFolder(options: CreateFolderOptions): Promise<LibraryFolder>;
 }
 
+export type ZipImportOptions = {
+  /**
+   * When set, rewrite each entry before `createFile` (e.g. UI strips `KA` into
+   * analyses). Default: store the entry text as written.
+   */
+  prepareSgf?: (sgf: string) => Promise<{
+    content: string;
+    analyses?: AnalysisInput[];
+  }>;
+};
+
+export type ZipExportOptions = {
+  /**
+   * When set, used instead of `storage.getSgf` (e.g. UI embeds analyses).
+   */
+  readSgf?: (id: LibraryItemId) => Promise<string | null>;
+};
+
 /**
  * Import SGF files from a ZIP archive into storage.
  */
 export async function importZipToStorage(
   data: ArrayBuffer,
-  storage: ZipStorageOperations
+  storage: ZipStorageOperations,
+  options: ZipImportOptions = {}
 ): Promise<ImportResult> {
   const result: ImportResult = {
     success: false,
@@ -94,10 +115,10 @@ export async function importZipToStorage(
       }
     });
 
-    for (const { path, file } of files) {
+    for (const { path, file: zipEntry } of files) {
       try {
         // Bytes, not 'string': JSZip would read every entry as UTF-8.
-        const content = decodeSgf(await file.async('uint8array'));
+        const content = decodeSgf(await zipEntry.async('uint8array'));
         const parts = path.split('/');
         const fileName = parts[parts.length - 1];
         const parentPath = parts.slice(0, -1).join('/');
@@ -112,11 +133,21 @@ export async function importZipToStorage(
         // and they open without what cannot be read. Content that is not a
         // game at all is still refused.
         const defects = validateSGF(content, 'tolerant');
+        let plain = content;
+        let analyses: AnalysisInput[] = [];
+        if (options.prepareSgf) {
+          const prepared = await options.prepareSgf(content);
+          plain = prepared.content;
+          analyses = prepared.analyses ?? [];
+        }
+        // All model rows share the create transaction, so a crash cannot leave
+        // the game stored with only some of its models.
         await storage.createFile({
           name: normalizeImportedSGFName(fileName),
-          content,
+          content: plain,
           parentId,
           validation: 'tolerant',
+          analyses,
         });
         result.imported++;
         if (defects.length > 0) result.withDefects.push(path);
@@ -139,13 +170,17 @@ export async function importZipToStorage(
 /**
  * Export all library items as a ZIP archive.
  */
-export async function exportStorageToZip(storage: ZipStorageOperations): Promise<ExportResult> {
+export async function exportStorageToZip(
+  storage: ZipStorageOperations,
+  options: ZipExportOptions = {}
+): Promise<ExportResult> {
   try {
     // Dynamic import of JSZip
     const JSZip = (await import('jszip')).default;
     const zip = new JSZip();
 
     const allItems = await storage.getAllItems();
+    const readSgf = options.readSgf ?? ((id: LibraryItemId) => storage.getSgf(id));
 
     // Build path map for folders
     const pathMap = new Map<LibraryItemId, string>();
@@ -169,7 +204,7 @@ export async function exportStorageToZip(storage: ZipStorageOperations): Promise
     for (const item of allItems) {
       const path = buildPath(item);
       if (item.type === 'file') {
-        const sgf = await storage.getSgf(item.id);
+        const sgf = await readSgf(item.id);
         if (sgf == null) {
           throw new Error(`Missing SGF content for library file ${item.id}`);
         }

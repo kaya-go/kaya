@@ -18,10 +18,12 @@ export const DB_NAME = 'kaya-library';
  *   Listing reads `meta` only; the SGF is read from `contents` when it is needed.
  * - Add unique compound index `parentId_name` on `meta` (`['parentId', 'name']`)
  *   to enforce one name per parent folder (including root).
+ * - Per-model analysis lives in `analyses` (not embedded in SGF text in the library).
  */
 export const DB_VERSION = 2;
 export const META_STORE_NAME = 'meta';
 export const CONTENTS_STORE_NAME = 'contents';
+export const ANALYSES_STORE_NAME = 'analyses';
 
 /** Compound unique index: one name per parent folder (including root). */
 export const PARENT_NAME_INDEX = 'parentId_name';
@@ -55,23 +57,35 @@ export function getContentsStore(
 }
 
 /**
- * Open meta + contents in one transaction. Prefer this when both stores must
- * change together; keep `transaction` for `transactionDone`.
+ * Open meta + contents + analyses. Use for delete/clear (and any write that
+ * must keep the three stores aligned).
  */
-export function getStores(
+export function getLibraryStores(
   db: IDBDatabase,
   mode: IDBTransactionMode = 'readonly'
 ): {
   meta: IDBObjectStore;
   contents: IDBObjectStore;
+  analyses: IDBObjectStore;
   transaction: IDBTransaction;
 } {
-  const transaction = db.transaction([META_STORE_NAME, CONTENTS_STORE_NAME], mode);
+  const transaction = db.transaction(
+    [META_STORE_NAME, CONTENTS_STORE_NAME, ANALYSES_STORE_NAME],
+    mode
+  );
   return {
     meta: transaction.objectStore(META_STORE_NAME),
     contents: transaction.objectStore(CONTENTS_STORE_NAME),
+    analyses: transaction.objectStore(ANALYSES_STORE_NAME),
     transaction,
   };
+}
+
+export function getAnalysesStore(
+  db: IDBDatabase,
+  mode: IDBTransactionMode = 'readonly'
+): IDBObjectStore {
+  return db.transaction(ANALYSES_STORE_NAME, mode).objectStore(ANALYSES_STORE_NAME);
 }
 
 /**
@@ -109,9 +123,12 @@ export function idbRequest<T>(request: IDBRequest<T>): Promise<T> {
 /**
  * v1→v2 on `upgradeTx`, in this order:
  *
- * 1. Split the v1 store `items` into `meta` and `contents`.
- *    - `content` moves to the `contents` store.
+ * 1. Split the v1 store `items` into `meta` and `contents`. Add `analyses`
+ *    for analysis results.
+ *    - property`content` moves to the `contents` store.
  *    - Other properties move to the `meta` store.
+ *    - `analyses`: per-model analysis results. Key `['fileId', 'modelId']`,
+ *      index `fileId`.
  *
  * 2. Changes in store `meta`:
  *    - Change `parentId` from `null` / `undefined` to `ROOT_FOLDER_ID` so it
@@ -136,6 +153,12 @@ function migrateV1ToV2(upgradeTx: IDBTransaction): void {
   }
   if (!db.objectStoreNames.contains(CONTENTS_STORE_NAME)) {
     db.createObjectStore(CONTENTS_STORE_NAME, { keyPath: 'id' });
+  }
+  if (!db.objectStoreNames.contains(ANALYSES_STORE_NAME)) {
+    const analyses = db.createObjectStore(ANALYSES_STORE_NAME, {
+      keyPath: ['fileId', 'modelId'],
+    });
+    analyses.createIndex('fileId', 'fileId', { unique: false });
   }
 
   const meta = upgradeTx.objectStore(META_STORE_NAME);

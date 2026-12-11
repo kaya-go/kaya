@@ -3,6 +3,7 @@ import type { LibraryItemMeta, LibraryItemId, ImportResult } from '@kaya/game-li
 import { getLibraryStorage } from '@kaya/game-library';
 import type { DuplicateResult } from './library-types';
 import { duplicateLibraryItems } from '../utils/libraryDuplicate';
+import { extractAnalysisInputsFromSgf, getLibraryExportSgf } from '../utils/librarySgfAnalyses';
 
 interface UseLibraryFileOpsParams {
   refresh: () => Promise<void>;
@@ -13,7 +14,14 @@ export function useLibraryFileOps({ refresh, setError }: UseLibraryFileOpsParams
   const importZip = useCallback(
     async (data: ArrayBuffer) => {
       const storage = getLibraryStorage();
-      const result = await storage.importZip(data);
+      // Always extract KA into analyses — same as main importing SGF as-is
+      // (saveAnalysisToSgf gates writes/hydrate, not import).
+      const result = await storage.importZip(data, {
+        prepareSgf: async sgf => {
+          const { plain, analyses } = await extractAnalysisInputsFromSgf(sgf);
+          return { content: plain, analyses };
+        },
+      });
       await refresh();
       return result;
     },
@@ -22,7 +30,11 @@ export function useLibraryFileOps({ refresh, setError }: UseLibraryFileOpsParams
 
   const exportZip = useCallback(async () => {
     const storage = getLibraryStorage();
-    const result = await storage.exportZip();
+    // Always embed persisted analyses — same as main dumping stored content
+    // (saveAnalysisToSgf gates writes, not download/export).
+    const result = await storage.exportZip({
+      readSgf: id => getLibraryExportSgf(storage, id),
+    });
     if (result.success && result.data) {
       const url = URL.createObjectURL(result.data);
       const a = document.createElement('a');
@@ -42,7 +54,7 @@ export function useLibraryFileOps({ refresh, setError }: UseLibraryFileOpsParams
     const item = await storage.getItem(id);
     if (!item || item.type !== 'file') return;
 
-    const sgf = await storage.getSgf(id);
+    const sgf = await getLibraryExportSgf(storage, id);
     if (sgf == null) return;
 
     const blob = new Blob([sgf], { type: 'application/x-go-sgf' });
@@ -102,7 +114,7 @@ export function useLibraryFileOps({ refresh, setError }: UseLibraryFileOpsParams
             const filename = item.name.toLowerCase().endsWith('.sgf')
               ? fullPath
               : `${fullPath}.sgf`;
-            const sgf = await storage.getSgf(item.id);
+            const sgf = await getLibraryExportSgf(storage, item.id);
             if (sgf == null) continue;
             zip.file(filename, sgf);
           }
@@ -146,9 +158,8 @@ export function useLibraryFileOps({ refresh, setError }: UseLibraryFileOpsParams
         const storage = getLibraryStorage();
         const JSZip = (await import('jszip')).default;
         const zip = new JSZip();
-
         const allItems = await storage.getAllItems();
-        const itemMap = new Map(allItems.map(item => [item.id, item]));
+        const itemMap = new Map(allItems.map(i => [i.id, i]));
 
         const isDescendantOf = (itemId: LibraryItemId, ancestorId: LibraryItemId): boolean => {
           const item = itemMap.get(itemId);
@@ -169,7 +180,7 @@ export function useLibraryFileOps({ refresh, setError }: UseLibraryFileOpsParams
             const path = basePath + '/' + child.name;
             if (child.type === 'file') {
               const filename = child.name.toLowerCase().endsWith('.sgf') ? path : `${path}.sgf`;
-              const sgf = await storage.getSgf(child.id);
+              const sgf = await getLibraryExportSgf(storage, child.id);
               if (sgf == null) continue;
               zip.file(filename, sgf);
             } else {
@@ -186,7 +197,7 @@ export function useLibraryFileOps({ refresh, setError }: UseLibraryFileOpsParams
             const filename = item.name.toLowerCase().endsWith('.sgf')
               ? item.name
               : `${item.name}.sgf`;
-            const sgf = await storage.getSgf(item.id);
+            const sgf = await getLibraryExportSgf(storage, item.id);
             if (sgf == null) continue;
             zip.file(filename, sgf);
           } else {

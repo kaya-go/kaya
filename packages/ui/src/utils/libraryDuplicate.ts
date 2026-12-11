@@ -11,10 +11,11 @@ import {
   type LibraryStorage,
 } from '@kaya/game-library';
 import type { DuplicateResult } from '../contexts/library-types';
+import { copyAnalysesForFile } from './libraryAnalyses';
 
 export type DuplicateStorage = Pick<
   LibraryStorage,
-  'getItem' | 'getItems' | 'getSgf' | 'createFile' | 'createFolder'
+  'getItem' | 'getItems' | 'getSgf' | 'getAnalyses' | 'putAnalyses' | 'createFile' | 'createFolder'
 >;
 
 /** "game.sgf" -> "game (copy).sgf", "Joseki" -> "Joseki (copy)". */
@@ -61,6 +62,7 @@ export async function duplicateLibraryItems(
       parentId,
       validation: 'tolerant',
     });
+    await copyAnalysesForFile(storage, file.id, copy.id);
     created.add(copy.id);
     return copy;
   };

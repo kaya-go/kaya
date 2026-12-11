@@ -899,6 +899,7 @@ describe('DB upgrades', () => {
     expect(roots[0].parentId).toBe('');
     expect('content' in roots[0]).toBe(false);
     expect(await sgfText('legacy-root')).toBe(sgf());
+    expect(await storage.getAnalyses('legacy-root')).toEqual([]);
   });
 
   test('v1→v2: renames sibling name collisions before unique parentId_name', async () => {
@@ -986,5 +987,159 @@ describe('DB upgrades', () => {
         resolve();
       };
     });
+  });
+});
+
+// ============================================================================
+// Analyses store
+// ============================================================================
+
+describe('analyses', () => {
+  test('put and get by file and model', async () => {
+    const file = await storage.createFile({ name: 'game.sgf', content: sgf() });
+    const row = {
+      fileId: file.id,
+      modelId: 'kata1-demo.fp16.onnx',
+      engineVersion: 2,
+      updatedAt: 1,
+      results: {
+        'hash-a': { w: 0.5, s: 0, v: 100, m: [], e: 2, mid: 'kata1-demo.fp16.onnx' },
+      },
+    };
+    await storage.putAnalysis(row);
+    await storage.putAnalysis({
+      fileId: file.id,
+      modelId: 'other.fp32.onnx',
+      engineVersion: 2,
+      updatedAt: 1,
+      results: {
+        'hash-b': { w: 0.5, s: 0, m: [], e: 2, mid: 'other.fp32.onnx' },
+      },
+    });
+
+    expect(await storage.getAnalysis(file.id, 'kata1-demo.fp16.onnx')).toEqual(row);
+    expect(await storage.getAnalyses(file.id, 'kata1-demo.fp16.onnx')).toEqual([row]);
+    expect((await storage.getAnalyses(file.id)).map(r => r.modelId).sort()).toEqual([
+      'kata1-demo.fp16.onnx',
+      'other.fp32.onnx',
+    ]);
+  });
+
+  test('createFile writes every analysis row with the file', async () => {
+    const writes = [
+      {
+        modelId: 'a.onnx',
+        engineVersion: 2,
+        updatedAt: 1,
+        results: { h: { w: 0.6, s: 1, m: [], e: 2 } },
+      },
+      {
+        modelId: 'b.onnx',
+        engineVersion: 2,
+        updatedAt: 1,
+        results: { h: { w: 0.4, s: -1, m: [], e: 2 } },
+      },
+    ];
+    const file = await storage.createFile({
+      name: 'game.sgf',
+      content: sgf(['B[aa]']),
+      analyses: writes,
+    });
+    expect(await storage.getAnalysis(file.id, 'a.onnx')).toEqual({ ...writes[0], fileId: file.id });
+    expect(await storage.getAnalysis(file.id, 'b.onnx')).toEqual({ ...writes[1], fileId: file.id });
+  });
+
+  test('updateFile writes analysis in the same transaction', async () => {
+    const file = await storage.createFile({ name: 'game.sgf', content: sgf() });
+    const analysis = {
+      modelId: 'm.onnx',
+      engineVersion: 2,
+      updatedAt: 1,
+      results: {
+        h: { w: 0.6, s: 1, m: [], e: 2 },
+      },
+    };
+    await storage.updateFile(file.id, sgf(['B[aa]'], 'C[saved]'), { analysis });
+    expect(await storage.getAnalysis(file.id, 'm.onnx')).toEqual({
+      ...analysis,
+      fileId: file.id,
+    });
+  });
+
+  test('updateFile writes multiple analyses when migrating KA buckets', async () => {
+    const file = await storage.createFile({ name: 'game.sgf', content: sgf() });
+    const writes = [
+      {
+        modelId: 'a.onnx',
+        engineVersion: 2,
+        updatedAt: 1,
+        results: { h: { w: 0.5, s: 0, m: [], e: 2 } },
+      },
+      {
+        modelId: 'unknown',
+        engineVersion: 1,
+        updatedAt: 1,
+        results: { h: { w: 0.4, s: 0, m: [], e: 1 } },
+      },
+    ];
+    await storage.updateFile(file.id, sgf(['B[aa]']), { analyses: writes });
+    expect(await storage.getAnalysis(file.id, 'a.onnx')).toEqual({
+      ...writes[0],
+      fileId: file.id,
+    });
+    expect(await storage.getAnalysis(file.id, 'unknown')).toEqual({
+      ...writes[1],
+      fileId: file.id,
+    });
+  });
+
+  test('deleteAnalysis / deleteAnalyses clear named or all models', async () => {
+    const file = await storage.createFile({ name: 'game.sgf', content: sgf() });
+    await storage.putAnalyses([
+      {
+        fileId: file.id,
+        modelId: 'a.onnx',
+        engineVersion: 2,
+        updatedAt: 1,
+        results: { h: { w: 0.5, s: 0, m: [], e: 2 } },
+      },
+      {
+        fileId: file.id,
+        modelId: 'b.onnx',
+        engineVersion: 2,
+        updatedAt: 1,
+        results: { h: { w: 0.4, s: 0, m: [], e: 2 } },
+      },
+    ]);
+    await storage.deleteAnalysis(file.id, 'a.onnx');
+    expect((await storage.getAnalyses(file.id)).map(r => r.modelId)).toEqual(['b.onnx']);
+    await storage.deleteAnalyses(file.id);
+    expect(await storage.getAnalyses(file.id)).toEqual([]);
+  });
+
+  test('deleting a file removes its analyses', async () => {
+    const file = await storage.createFile({ name: 'game.sgf', content: sgf() });
+    await storage.putAnalysis({
+      fileId: file.id,
+      modelId: 'm.onnx',
+      engineVersion: 2,
+      updatedAt: 1,
+      results: { h: { w: 0.5, s: 0, m: [], e: 2 } },
+    });
+    await storage.deleteItem(file.id);
+    expect(await storage.getAnalyses(file.id)).toEqual([]);
+  });
+
+  test('clear empties analyses', async () => {
+    const file = await storage.createFile({ name: 'game.sgf', content: sgf() });
+    await storage.putAnalysis({
+      fileId: file.id,
+      modelId: 'm.onnx',
+      engineVersion: 2,
+      updatedAt: 1,
+      results: { h: { w: 0.5, s: 0, m: [], e: 2 } },
+    });
+    await storage.clear();
+    expect(await storage.getAnalyses(file.id)).toEqual([]);
   });
 });

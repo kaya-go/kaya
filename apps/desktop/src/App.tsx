@@ -102,11 +102,10 @@ function AppWithToast({ versionData }: { versionData: VersionData | undefined })
 }
 
 function LibraryProviderWrapper({ versionData }: { versionData: VersionData | undefined }) {
-  const { loadSGFAsync, exportSGF, setFileName, isDirty, setIsDirty } = useGameTreeSelector(
+  const { loadSGFAsync, setFileName, isDirty, setIsDirty } = useGameTreeSelector(
     useCallback(
       (ctx: GameTreeContextValue) => ({
         loadSGFAsync: ctx.loadSGFAsync,
-        exportSGF: ctx.exportSGF,
         setFileName: ctx.setFileName,
         isDirty: ctx.isDirty,
         setIsDirty: ctx.setIsDirty,
@@ -119,18 +118,13 @@ function LibraryProviderWrapper({ versionData }: { versionData: VersionData | un
   // Callback when a file is opened from the library
   const handleFileOpen = useCallback(
     async (content: string, name: string) => {
-      await loadSGFAsync(content);
+      await loadSGFAsync(content, { extractEmbeddedKa: false });
       setFileName(name);
       // Switch to board view on mobile when a file is loaded
       setActiveMobileTab('board');
     },
     [loadSGFAsync, setFileName]
   );
-
-  // Get current game content for saving to library
-  const getCurrentGameContent = useCallback(() => {
-    return exportSGF();
-  }, [exportSGF]);
 
   // Check if there are unsaved changes
   const getIsDirty = useCallback(() => isDirty, [isDirty]);
@@ -151,7 +145,6 @@ function LibraryProviderWrapper({ versionData }: { versionData: VersionData | un
   return (
     <LibraryProvider
       onFileOpen={handleFileOpen}
-      getCurrentGameContent={getCurrentGameContent}
       getIsDirty={getIsDirty}
       onSaveComplete={handleSaveComplete}
       onLoadedFileRenamed={handleLoadedFileRenamed}

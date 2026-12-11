@@ -278,6 +278,8 @@ export interface GameTreeContextValue {
   setFilename: (name: string | null) => void;
   isDirty: boolean;
   setIsDirty: (dirty: boolean) => void;
+  /** Mark the live analysis cache as saved without clearing tree dirty. */
+  markAnalysisClean: () => void;
 
   // Aliases for backward compatibility
   gameId: string;
@@ -309,7 +311,7 @@ export interface GameTreeContextValue {
   removeMarker: (vertex: Vertex) => void;
   clearAllMarkersAndLabels: () => void;
   clearSetupStones: () => void;
-  loadSGFAsync: (sgfContent: string) => Promise<void>;
+  loadSGFAsync: (sgfContent: string, options?: { extractEmbeddedKa?: boolean }) => Promise<void>;
   exportSGF: () => string;
   newGame: (config?: NewGameConfig) => void;
   fileName: string | null;

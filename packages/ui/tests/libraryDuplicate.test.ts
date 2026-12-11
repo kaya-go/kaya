@@ -13,11 +13,20 @@ function memoryStorage() {
     items.set(stored.id, stored);
     return stored;
   };
+  const analysesByFile = new Map<LibraryItemId, unknown[]>();
   const storage: DuplicateStorage = {
     getItem: async id => items.get(id) ?? null,
     getItems: async parentId =>
       [...items.values()].filter(item => item.parentId === (parentId ?? ROOT_FOLDER_ID)),
     getSgf: async id => sgfById.get(id) ?? null,
+    getAnalyses: async fileId => (analysesByFile.get(fileId) as never) ?? [],
+    putAnalyses: async records => {
+      for (const row of records) {
+        const list = analysesByFile.get(row.fileId) ?? [];
+        list.push(row);
+        analysesByFile.set(row.fileId, list);
+      }
+    },
     createFile: async ({ name, content, parentId }) => {
       const stored = add({
         type: 'file',

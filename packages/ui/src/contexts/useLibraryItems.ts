@@ -18,7 +18,7 @@ export function useLibraryItems() {
   const [stats, setStats] = useState<LibraryStats | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // Initialize storage
+  // Initialize storage. Legacy KA in `contents` migrates on save (and import),
   useEffect(() => {
     const init = async () => {
       try {
@@ -31,7 +31,7 @@ export function useLibraryItems() {
         setIsLoading(false);
       }
     };
-    init();
+    void init();
   }, []);
 
   const latestRefresh = useRef(0);

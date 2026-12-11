@@ -12,6 +12,9 @@ import type {
   LibraryFolder,
   LibraryItemId,
   LibraryContent,
+  AnalysisRecord,
+  AnalysisModelId,
+  AnalysisInput,
   CreateFileOptions,
   CreateFolderOptions,
   MoveItemOptions,
@@ -37,7 +40,8 @@ import {
   migrateSgfExtensions,
   getMetaStore,
   getContentsStore,
-  getStores,
+  getLibraryStores,
+  getAnalysesStore,
   idbRequest,
   transactionDone,
 } from './indexeddb-db-init';
@@ -131,7 +135,7 @@ export class IndexedDBStorage implements LibraryStorage {
   }
 
   /**
-   * Pick a free name and store the new item inside ONE transaction.
+   * Pick a free name and store the new meta row inside ONE transaction.
    *
    * Choosing the name in one transaction and adding the record in another let
    * two concurrent creates settle on the same name: IndexedDB serializes
@@ -139,16 +143,25 @@ export class IndexedDBStorage implements LibraryStorage {
    * create sees the first. Duplicate names are not cosmetic - ZIP export
    * writes one entry per name, so the duplicates were dropped on the way out.
    *
-   * When `sgf` is set, the matching `contents` row is written on the same
+   * When `content.sgf` is set, the matching `contents` row is written on the same
    * transaction so a crash cannot leave a file meta without text (or the reverse).
+   * When `content.analyses` is non-empty, those model rows are written on
+   * the same transaction too (storage stamps `fileId`). Omit `content` for a folder.
    */
   private async addWithUniqueName<T extends LibraryItemMeta>(
     parentId: LibraryItemId,
     desiredName: string,
     build: (uniqueName: string) => T,
-    sgf?: string
+    content?: {
+      sgf?: string;
+      analyses?: readonly AnalysisInput[];
+    }
   ): Promise<T> {
-    const { meta, contents, transaction } = getStores(this.requireDb(), 'readwrite');
+    const { sgf, analyses: analysisRows } = content ?? {};
+    const { meta, contents, analyses, transaction } = getLibraryStores(
+      this.requireDb(),
+      'readwrite'
+    );
     const committed = transactionDone(transaction);
 
     // ROOT_FOLDER_ID (`''`) is indexed; no special-case scan for root.
@@ -160,12 +173,16 @@ export class IndexedDBStorage implements LibraryStorage {
       const row: LibraryContent = { id: item.id, sgf };
       await idbRequest(contents.add(row));
     }
+    for (const write of analysisRows ?? []) {
+      const record: AnalysisRecord = { ...write, fileId: item.id };
+      await idbRequest(analyses.put(record));
+    }
     await committed;
     return item;
   }
 
   /**
-   * Read an item, transform it and write it back inside ONE transaction.
+   * Read a meta row, transform it and write it back inside ONE transaction.
    *
    * Reading through one transaction and writing through another leaves a
    * window for a concurrent writer: the second write is built on a record
@@ -225,9 +242,70 @@ export class IndexedDBStorage implements LibraryStorage {
     return row?.sgf ?? null;
   }
 
+  async getAnalysis(
+    fileId: LibraryItemId,
+    modelId: AnalysisModelId
+  ): Promise<AnalysisRecord | null> {
+    await this.ensureInitialized();
+    const row = await idbRequest<AnalysisRecord | undefined>(
+      getAnalysesStore(this.requireDb()).get([fileId, modelId])
+    );
+    return row ?? null;
+  }
+
+  async getAnalyses(fileId: LibraryItemId, modelId?: AnalysisModelId): Promise<AnalysisRecord[]> {
+    if (modelId !== undefined) {
+      const row = await this.getAnalysis(fileId, modelId);
+      return row ? [row] : [];
+    }
+    await this.ensureInitialized();
+    return idbRequest<AnalysisRecord[]>(
+      getAnalysesStore(this.requireDb()).index('fileId').getAll(fileId)
+    );
+  }
+
+  async putAnalysis(record: AnalysisRecord): Promise<void> {
+    await this.putAnalyses([record]);
+  }
+
+  async putAnalyses(records: readonly AnalysisRecord[]): Promise<void> {
+    await this.ensureInitialized();
+    if (records.length === 0) return;
+    const store = getAnalysesStore(this.requireDb(), 'readwrite');
+    const committed = transactionDone(store.transaction);
+    for (const row of records) {
+      await idbRequest(store.put(row));
+    }
+    await committed;
+  }
+
+  async deleteAnalysis(fileId: LibraryItemId, modelId: AnalysisModelId): Promise<void> {
+    await this.deleteAnalyses(fileId, [modelId]);
+  }
+
+  async deleteAnalyses(
+    fileId: LibraryItemId,
+    modelIds?: readonly AnalysisModelId[]
+  ): Promise<void> {
+    await this.ensureInitialized();
+    const store = getAnalysesStore(this.requireDb(), 'readwrite');
+    const committed = transactionDone(store.transaction);
+    if (modelIds !== undefined) {
+      for (const modelId of modelIds) {
+        await idbRequest(store.delete([fileId, modelId]));
+      }
+    } else {
+      const existing = await idbRequest<AnalysisRecord[]>(store.index('fileId').getAll(fileId));
+      for (const row of existing) {
+        await idbRequest(store.delete([row.fileId, row.modelId]));
+      }
+    }
+    await committed;
+  }
+
   async createFile(options: CreateFileOptions): Promise<LibraryFile> {
     await this.ensureInitialized();
-    const { name, content, parentId = ROOT_FOLDER_ID, validation } = options;
+    const { name, content, parentId = ROOT_FOLDER_ID, validation, analyses } = options;
 
     validateSGF(content, validation);
 
@@ -247,7 +325,7 @@ export class IndexedDBStorage implements LibraryStorage {
         metadata,
         size: new Blob([content]).size,
       }),
-      content
+      { sgf: content, analyses }
     );
 
     // Update parent folder's item count
@@ -299,10 +377,14 @@ export class IndexedDBStorage implements LibraryStorage {
     const size = new Blob([content]).size;
     const timestamp = now();
 
-    // One transaction for meta + text: an autosave racing a rename must not
-    // revert either side, and a crash must not leave size/metadata pointing at
-    // a different sgf than `contents`.
-    const { meta, contents, transaction } = getStores(this.requireDb(), 'readwrite');
+    // One transaction for meta + text (+ analyses when provided): an autosave
+    // racing a rename must not revert either side, a crash must not leave
+    // size/metadata pointing at a different sgf than `contents`, and analysis
+    // for this save must not land without the matching game text (or the reverse).
+    const { meta, contents, analyses, transaction } = getLibraryStores(
+      this.requireDb(),
+      'readwrite'
+    );
     const committed = transactionDone(transaction);
     const current = await idbRequest<LibraryItemMeta | undefined>(meta.get(id));
     if (!current || current.type !== 'file') {
@@ -318,6 +400,19 @@ export class IndexedDBStorage implements LibraryStorage {
     await idbRequest(meta.put(updated));
     const row: LibraryContent = { id, sgf: content };
     await idbRequest(contents.put(row));
+    // Prefer `analyses` (multi-model progressive KA split) over a single row.
+    const analysisWrites =
+      options.analyses !== undefined
+        ? options.analyses
+        : options.analysis !== undefined
+          ? [options.analysis]
+          : undefined;
+    if (analysisWrites) {
+      for (const write of analysisWrites) {
+        const record: AnalysisRecord = { ...write, fileId: id };
+        await idbRequest(analyses.put(record));
+      }
+    }
     await committed;
     return updated;
   }
@@ -401,11 +496,18 @@ export class IndexedDBStorage implements LibraryStorage {
       }
     }
 
-    const { meta, contents, transaction } = getStores(this.requireDb(), 'readwrite');
+    const { meta, contents, analyses, transaction } = getLibraryStores(
+      this.requireDb(),
+      'readwrite'
+    );
     const committed = transactionDone(transaction);
     await idbRequest(meta.delete(id));
     if (item.type === 'file') {
       await idbRequest(contents.delete(id));
+      const analysisRows = await idbRequest<AnalysisRecord[]>(analyses.index('fileId').getAll(id));
+      for (const row of analysisRows) {
+        await idbRequest(analyses.delete([row.fileId, row.modelId]));
+      }
     }
     await committed;
 
@@ -415,14 +517,24 @@ export class IndexedDBStorage implements LibraryStorage {
     }
   }
 
-  async importZip(data: ArrayBuffer): Promise<ImportResult> {
+  async importZip(
+    data: ArrayBuffer,
+    options?: {
+      prepareSgf?: (sgf: string) => Promise<{
+        content: string;
+        analyses?: AnalysisInput[];
+      }>;
+    }
+  ): Promise<ImportResult> {
     await this.ensureInitialized();
-    return importZipToStorage(data, this);
+    return importZipToStorage(data, this, options);
   }
 
-  async exportZip(): Promise<ExportResult> {
+  async exportZip(options?: {
+    readSgf?: (id: LibraryItemId) => Promise<string | null>;
+  }): Promise<ExportResult> {
     await this.ensureInitialized();
-    return exportStorageToZip(this);
+    return exportStorageToZip(this, options);
   }
 
   async getStats(): Promise<LibraryStats> {
@@ -432,10 +544,14 @@ export class IndexedDBStorage implements LibraryStorage {
 
   async clear(): Promise<void> {
     await this.ensureInitialized();
-    const { meta, contents, transaction } = getStores(this.requireDb(), 'readwrite');
+    const { meta, contents, analyses, transaction } = getLibraryStores(
+      this.requireDb(),
+      'readwrite'
+    );
     const committed = transactionDone(transaction);
     await idbRequest(meta.clear());
     await idbRequest(contents.clear());
+    await idbRequest(analyses.clear());
     await committed;
   }
 

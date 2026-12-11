@@ -100,3 +100,4 @@ link forward to the replacement. Don't delete history.
 | 2026-11-24 | [Library tree: one selection, a clipboard, its own keys](2026-11-24-library-tree-owns-arrow-keys.md)        | shipped    |
 | 2026-12-05 | [Linux desktop says it runs on the CPU, and what a Linux GPU would take](2026-12-05-linux-native-gpu.md)    | shipped    |
 | 2026-12-05 | [Linux x86_64 reaches the GPU through WebGPU on Dawn](2026-12-05-linux-webgpu-ep.md)                        | shipped    |
+| 2026-12-10 | [Library IndexedDB refactor](2026-12-10-library-db-refactor.md)                                             | reference  |

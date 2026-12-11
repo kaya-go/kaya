@@ -79,6 +79,13 @@ export function useGameTreeSGFOperations({
     [markTreeClean, analysisCache, updateAnalysisCacheSize]
   );
 
+  // Hydrate / model-switch: treat the live cache as already saved for this
+  // model without clearing tree edits or forcedDirty.
+  const markAnalysisClean = useCallback(() => {
+    updateAnalysisCacheSize();
+    setCleanAnalysisCacheSize(analysisCache.current.size);
+  }, [analysisCache, updateAnalysisCacheSize]);
+
   // Helper: read the analysis a parsed SGF carries into the cache
   const extractAnalysisFromParsed = useCallback(
     (tree: GameTree<SGFProperty>) => {
@@ -123,11 +130,12 @@ export function useGameTreeSGFOperations({
   // replaced, so they go only once the new content has parsed: a file that
   // fails leaves the current game with its analysis and its history.
   const loadSGFAsync = useCallback(
-    async (content: string) => {
+    async (content: string, options?: { extractEmbeddedKa?: boolean }) => {
+      const extractEmbeddedKa = options?.extractEmbeddedKa !== false;
       await coreLoadSGFAsync(content, tree => {
         analysisCache.current.clear();
         clearHistory();
-        extractAnalysisFromParsed(tree);
+        if (extractEmbeddedKa) extractAnalysisFromParsed(tree);
       });
       setCleanAnalysisCacheSize(analysisCache.current.size);
       setForcedDirty(false);
@@ -187,5 +195,6 @@ export function useGameTreeSGFOperations({
     createNewGame,
     isDirty,
     setIsDirty,
+    markAnalysisClean,
   };
 }

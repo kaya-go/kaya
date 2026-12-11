@@ -27,6 +27,13 @@ import { useTranslation } from 'react-i18next';
 import { useToast } from '../components/ui/Toast';
 import { idsMovableTo, renameInList, reparentItems } from '../utils/libraryItemsPatch';
 import { openStoredGame, storedGameSave } from '../utils/storedGame';
+import {
+  analysesFromLegacyKaContents,
+  useApplyLibraryAnalysisOnOpen,
+  usePersistLibraryGame,
+} from './useLibraryAnalysisPersistence';
+import { useSyncAnalysisCacheOnModelChange } from './useSyncAnalysisCacheOnModelChange';
+import { extractAnalysisInputsFromSgf, sgfContainsKa } from '../utils/librarySgfAnalyses';
 
 export type { LibraryContextValue, LibraryProviderProps };
 
@@ -37,7 +44,6 @@ const LOADED_FILE_ID_KEY = 'kaya-library-loaded-file-id';
 export function LibraryProvider({
   children,
   onFileOpen,
-  getCurrentGameContent,
   getIsDirty,
   onSaveComplete,
   onLoadedFileRenamed,
@@ -53,6 +59,17 @@ export function LibraryProvider({
     }
     return null;
   });
+  // Plain SGF + optional analyses write from the live tree/cache (no IndexedDB).
+  const persistLibraryGame = usePersistLibraryGame();
+  // After open: fill live cache from embedded KA or the analyses store.
+  const applyLibraryAnalysisOnOpen = useApplyLibraryAnalysisOnOpen();
+  // Restored loadedFileId highlights the last open file, but the editor may
+  // still hold autosave / a blank game. Only skip openFile once this session
+  // has actually loaded that id into the tree.
+  const openedContentIdRef = useRef<LibraryItemId | null>(null);
+  // Clear→hydrate live analysis when the AI model changes (needs open file id;
+  // no flush of the previous model's cache — only explicit save writes it).
+  useSyncAnalysisCacheOnModelChange(openedContentIdRef);
 
   // Unsaved changes dialog state
   const [showUnsavedDialog, setShowUnsavedDialog] = useState(false);
@@ -107,10 +124,21 @@ export function LibraryProvider({
     [refresh, expandFolder]
   );
 
+  // SGF string → plain + analyses → new library file
   const createFile = useCallback(
     async (name: string, content: string, parentId: LibraryItemId = ROOT_FOLDER_ID) => {
       const storage = getLibraryStorage();
-      const file = await storage.createFile({ name, content, parentId });
+      // Do not flush the in-memory analysis cache here: createFile is also used
+      // for import while another game may be open. Like main storing SGF as-is
+      // (KA included), always move incoming KA into `analyses` and keep
+      // `contents` game-only — saveAnalysisToSgf gates writes/hydrate, not import.
+      const { plain, analyses } = await extractAnalysisInputsFromSgf(content);
+      const file = await storage.createFile({
+        name,
+        content: plain,
+        parentId,
+        analyses,
+      });
       await refresh();
       if (parentId) {
         expandFolder(parentId);
@@ -173,6 +201,7 @@ export function LibraryProvider({
   // Deleting a folder deletes its files: drop the open file's id if it went too.
   const forgetLoadedFileIfGone = useCallback(async () => {
     if (loadedFileId && !(await getLibraryStorage().getItem(loadedFileId))) {
+      openedContentIdRef.current = null;
       setLoadedFileId(null);
     }
   }, [loadedFileId, setLoadedFileId]);
@@ -210,33 +239,53 @@ export function LibraryProvider({
   );
 
   const updateLoadedFile = useCallback(async () => {
-    if (!loadedFileId || !getCurrentGameContent) return false;
-    const content = getCurrentGameContent();
-    if (!content) return false;
+    if (!loadedFileId) return false;
+
+    const persisted = await persistLibraryGame();
+    if (!persisted) return false;
+    const { plain, analysis } = persisted;
 
     const storage = getLibraryStorage();
 
     const existingFile = await storage.getItem(loadedFileId);
     if (!existingFile || existingFile.type !== 'file') {
+      openedContentIdRef.current = null;
       setLoadedFileId(null);
       return false;
     }
 
+    // Need stored text so replaceFirstGame can keep sibling games.
     const stored = await storage.getSgf(loadedFileId);
     if (stored == null) {
+      openedContentIdRef.current = null;
       setLoadedFileId(null);
       return false;
     }
 
-    // A collection keeps its other games as stored, damaged or not, so the
-    // text is checked as stored content.
-    await storage.updateFile(loadedFileId, storedGameSave(stored, content), {
-      validation: 'tolerant',
-    });
+    // A collection keeps its other games as stored, damaged or not.
+    // `plain` is already KA-free for the open game. Game text + analysis
+    // commit in one transaction when persistence is on.
+    const merged = storedGameSave(stored, plain);
+
+    // Progressive KA migration: if the open game (first tree) still embeds
+    // KA, write every mid bucket into `analyses` (live cache overlays the
+    // current model). Later games in a collection are left as stored.
+    if (sgfContainsKa(stored) && analysis) {
+      const analyses = await analysesFromLegacyKaContents(loadedFileId, stored, analysis);
+      await storage.updateFile(loadedFileId, merged, {
+        validation: 'tolerant',
+        analyses,
+      });
+    } else {
+      await storage.updateFile(loadedFileId, merged, {
+        validation: 'tolerant',
+        analysis,
+      });
+    }
     await refresh();
     onSaveComplete?.();
     return true;
-  }, [loadedFileId, getCurrentGameContent, refresh, setLoadedFileId, onSaveComplete]);
+  }, [loadedFileId, refresh, setLoadedFileId, onSaveComplete, persistLibraryGame]);
 
   // Unsaved changes dialog helpers
   const showUnsavedChangesDialog = useCallback(
@@ -278,7 +327,7 @@ export function LibraryProvider({
       return true;
     }
 
-    const canSave = !!(loadedFileId && getCurrentGameContent);
+    const canSave = !!loadedFileId;
     const action = await showUnsavedChangesDialog(canSave);
 
     if (action === 'cancel') {
@@ -286,12 +335,14 @@ export function LibraryProvider({
     }
 
     return true;
-  }, [getIsDirty, loadedFileId, getCurrentGameContent, showUnsavedChangesDialog]);
+  }, [getIsDirty, loadedFileId, showUnsavedChangesDialog]);
 
   // File open/save operations
   const openFile = useCallback(
     async (id: LibraryItemId): Promise<SgfDefect[]> => {
-      if (id === loadedFileId) {
+      // Same library id may only be highlighted from a prior session — reload
+      // until this session has applied its content into the editor.
+      if (id === loadedFileId && openedContentIdRef.current === id) {
         return [];
       }
 
@@ -307,34 +358,51 @@ export function LibraryProvider({
       const sgf = await storage.getSgf(id);
       if (sgf == null) return [];
 
+      const fromKa = sgfContainsKa(sgf);
       const nameWithExt = item.name.toLowerCase().endsWith('.sgf') ? item.name : `${item.name}.sgf`;
       // Marked as the open file only once the editor has it: a content the
       // editor refuses leaves the game in place, under its own name.
       const defects = await openStoredGame(sgf, content => onFileOpen(content, nameWithExt));
+      // Progressive KA migration: KA still in contents → extract; plain → store.
+      await applyLibraryAnalysisOnOpen(id, fromKa);
+      openedContentIdRef.current = id;
       setLoadedFileId(id);
       return defects;
     },
-    [onFileOpen, loadedFileId, checkUnsavedChanges, setLoadedFileId]
+    [onFileOpen, loadedFileId, checkUnsavedChanges, setLoadedFileId, applyLibraryAnalysisOnOpen]
   );
 
   const clearLoadedFile = useCallback(() => {
+    openedContentIdRef.current = null;
     setLoadedFileId(null);
   }, [setLoadedFileId]);
 
+  // live tree/cache → new library file, then mark it open
   const saveCurrentGame = useCallback(
     async (name: string, parentId: LibraryItemId = ROOT_FOLDER_ID) => {
-      if (!getCurrentGameContent) return null;
-      const content = getCurrentGameContent();
-      if (!content) return null;
+      // Plain text + analysis from the live tree/cache so "save current game"
+      // can commit both in one transaction (import-style createFile stays separate).
+      const persisted = await persistLibraryGame();
+      if (!persisted) return null;
+      const { plain, analysis } = persisted;
 
-      const file = await createFile(name, content, parentId);
-      if (file) {
-        setLoadedFileId(file.id);
-        onSaveComplete?.();
+      const storage = getLibraryStorage();
+      const file = await storage.createFile({
+        name,
+        content: plain,
+        parentId,
+        analyses: analysis ? [analysis] : undefined,
+      });
+      await refresh();
+      if (parentId) {
+        expandFolder(parentId);
       }
+      openedContentIdRef.current = file.id;
+      setLoadedFileId(file.id);
+      onSaveComplete?.();
       return file;
     },
-    [getCurrentGameContent, createFile, setLoadedFileId, onSaveComplete]
+    [persistLibraryGame, refresh, expandFolder, setLoadedFileId, onSaveComplete]
   );
 
   const updateFile = useCallback(
@@ -350,6 +418,7 @@ export function LibraryProvider({
     const storage = getLibraryStorage();
     await storage.clear();
     setSelectedId(null);
+    openedContentIdRef.current = null;
     setLoadedFileId(null);
     setExpandedIds(new Set());
     await refresh();

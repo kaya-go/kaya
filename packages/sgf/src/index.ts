@@ -41,7 +41,7 @@ export { sgfNodeToGameTreeNode } from './load';
 
 export { decodeSgf, labelUtf8, withUtf8Charset } from './charset';
 
-export { replaceFirstGame } from './collection';
+export { firstGameText, replaceFirstGame } from './collection';
 
 export { extractGameInfo, gameInfoToPropertyWrites, parseBoardSize } from './gameInfo';
 

@@ -7,6 +7,7 @@
 export * from './types';
 export * from './utils';
 export { IndexedDBStorage } from './indexeddb-storage';
+export type { ZipImportOptions, ZipExportOptions } from './indexeddb-zip-operations';
 
 import { IndexedDBStorage } from './indexeddb-storage';
 import type { LibraryStorage } from './types';
