@@ -469,7 +469,7 @@ export const GameTreeProvider: React.FC<{
       copiedBranch, scoreMode, scoreData, deadStones, toggleDeadStone, autoScore, resetScore,
       isEstimating, estimationMode, toggleEstimationMode,
       analysisMode, analysisResult, isAnalyzing, winRate, scoreLead, bestMove, engineState,
-      filename, isDirty, setIsDirty, markAnalysisClean, moveName, moveUrl, patternMatchingEnabled, setPatternMatchingEnabled,
+      filename, isDirty, markAnalysisClean, moveName, moveUrl, patternMatchingEnabled, setPatternMatchingEnabled,
       lastSaveTime, triggerAutoSave, undo, redo, canUndo, canRedo, undoRedo.setUnsavedCommentSource, deleteOtherBranches,
       // SGF loading progress: without these the loading overlay never updated, and the
       // "skip the cache clear right after a load" guard in AIAnalysisContext never fired,
