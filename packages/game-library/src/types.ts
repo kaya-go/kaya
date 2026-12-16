@@ -10,9 +10,6 @@ export type LibraryItemId = string;
 /** Stable id for which network produced an analysis (`name.quant.onnx`). */
 export type AnalysisModelId = string;
 
-/** Model id used when a legacy KA has no `mid` and no current model is known. */
-export const UNKNOWN_ANALYSIS_MODEL_ID: AnalysisModelId = 'unknown';
-
 /**
  * Short-key JSON for SGF `KA` and the library `analyses` store. Same shape in
  * both places so a result round-trips without a second schema.

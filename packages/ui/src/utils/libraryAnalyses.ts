@@ -10,7 +10,6 @@ import type {
   LibraryItemId,
   LibraryStorage,
 } from '@kaya/game-library';
-import { UNKNOWN_ANALYSIS_MODEL_ID } from '@kaya/game-library';
 import type { GameTree } from '@kaya/gametree';
 import { analysisCacheKeyAt, reconstructAnalysisState, type BoardDimensions } from './gameCache';
 import type { ModelQuantization } from '../services/modelStorage';
@@ -124,13 +123,11 @@ export async function copyAnalysesForFile(
   );
 }
 
+/** `null` when no network name is available — never invent a store key. */
 export function resolveAnalysisModelId(options: {
   name?: string | null;
   quantization?: ModelQuantization | string | null;
-  fallback?: AnalysisModelId;
-}): AnalysisModelId {
-  if (options.name) {
-    return analysisModelId(options.name, options.quantization);
-  }
-  return options.fallback ?? UNKNOWN_ANALYSIS_MODEL_ID;
+}): AnalysisModelId | null {
+  if (!options.name) return null;
+  return analysisModelId(options.name, options.quantization);
 }

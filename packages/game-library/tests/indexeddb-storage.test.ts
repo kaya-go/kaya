@@ -1076,7 +1076,7 @@ describe('analyses', () => {
         results: { h: { w: 0.5, s: 0, m: [], e: 2 } },
       },
       {
-        modelId: 'unknown',
+        modelId: 'b.onnx',
         engineVersion: 1,
         updatedAt: 1,
         results: { h: { w: 0.4, s: 0, m: [], e: 1 } },
@@ -1087,7 +1087,7 @@ describe('analyses', () => {
       ...writes[0],
       fileId: file.id,
     });
-    expect(await storage.getAnalysis(file.id, 'unknown')).toEqual({
+    expect(await storage.getAnalysis(file.id, 'b.onnx')).toEqual({
       ...writes[1],
       fileId: file.id,
     });

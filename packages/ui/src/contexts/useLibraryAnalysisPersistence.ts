@@ -33,7 +33,7 @@ import { extractAnalysesFromSgf } from '../utils/librarySgfAnalyses';
 import { extractAnalysisFromTree, stripKaFromNode } from '../utils/sgfAnalysis';
 import type { SGFProperty } from '../types/game';
 
-function useCurrentAnalysisModelId(): string {
+function useCurrentAnalysisModelId(): string | null {
   return useGameTreeSelector(ctx => {
     const selected = ctx.selectedModelId
       ? ctx.modelLibrary.find(m => m.id === ctx.selectedModelId)
@@ -79,7 +79,7 @@ export function usePersistLibraryGame() {
     if (!rootNode) return null;
 
     const plain = stringifySGF([withUtf8Charset(stripKaFromNode(rootNode))]);
-    if (!aiSettings.saveAnalysisToSgf) {
+    if (!aiSettings.saveAnalysisToSgf || !modelId) {
       return { plain };
     }
     const analysis = await analysisCacheToInput(modelId, analysisCache.current);
@@ -124,7 +124,7 @@ export function useApplyLibraryAnalysisOnOpen() {
           console.log(`[Library] Loaded ${n} analysed positions from embedded KA`);
           updateAnalysisCacheSize();
         }
-      } else {
+      } else if (modelId) {
         try {
           const n = await hydrateAnalysisCacheForModel(
             getLibraryStorage(),

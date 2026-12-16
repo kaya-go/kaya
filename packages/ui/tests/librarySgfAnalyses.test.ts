@@ -45,6 +45,14 @@ describe('extractAnalysesFromSgf collections', () => {
     expect(games[0].data.PB?.[0]).toBe('One');
     expect(games[1].data.PB?.[0]).toBe('Two');
   });
+
+  test('unlabeled KA (no mid) is stripped but not stored under a fake model id', async () => {
+    const stored = `(;GM[1]SZ[9]KM[7.5];B[ee]${KA({ w: 0.6, s: 1, m: [] })})`;
+    const { plain, records } = await extractAnalysesFromSgf('f1', stored);
+
+    expect(sgfContainsKa(plain)).toBe(false);
+    expect(records).toHaveLength(0);
+  });
 });
 
 describe('embedAnalysesIntoSgf collections', () => {

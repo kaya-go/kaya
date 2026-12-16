@@ -198,7 +198,7 @@ export function injectAnalysisToTree(
  */
 function pickKaJson(values: string[], preferModelIds?: readonly string[]): string | null {
   // `mid: null` = missing/empty field (legacy); never conflated with an
-  // explicit mid string, including `'unknown'`.
+  // explicit mid string (any non-empty value is a real model id).
   const parsed: { json: string; mid: string | null }[] = [];
   for (const json of values) {
     try {

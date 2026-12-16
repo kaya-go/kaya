@@ -6,14 +6,13 @@
  * import) splits it into plain text + `analyses` — no batch migration.
  */
 
-import {
-  UNKNOWN_ANALYSIS_MODEL_ID,
-  type AnalysisInput,
-  type AnalysisModelId,
-  type AnalysisRecord,
-  type KayaAnalysisData,
-  type LibraryItemId,
-  type LibraryStorage,
+import type {
+  AnalysisInput,
+  AnalysisModelId,
+  AnalysisRecord,
+  KayaAnalysisData,
+  LibraryItemId,
+  LibraryStorage,
 } from '@kaya/game-library';
 import { firstGameText, replaceFirstGame, stringify, type SGFNodeData } from '@kaya/sgf';
 import { KAYA_ANALYSIS_PROPERTY, stripKaFromNode } from './sgfAnalysis';
@@ -28,8 +27,9 @@ function parseKaJson(raw: string): KayaAnalysisData | null {
   }
 }
 
-function modelIdOf(data: KayaAnalysisData): AnalysisModelId {
-  return data.mid && data.mid.length > 0 ? data.mid : UNKNOWN_ANALYSIS_MODEL_ID;
+/** Explicit `mid` only — unlabeled legacy KA is not an analyses-store key. */
+function modelIdOf(data: KayaAnalysisData): AnalysisModelId | null {
+  return data.mid && data.mid.length > 0 ? data.mid : null;
 }
 
 /**
@@ -60,7 +60,7 @@ export async function embedAnalysesIntoSgf(
       if (!hit) continue;
       const data: KayaAnalysisData = {
         ...hit,
-        mid: record.modelId === UNKNOWN_ANALYSIS_MODEL_ID ? hit.mid : record.modelId,
+        mid: record.modelId,
       };
       // Raw JSON in node.data — stringify → escapeString handles SGF `\` / `]`.
       values.push(JSON.stringify(data));
@@ -77,11 +77,12 @@ export async function embedAnalysesIntoSgf(
 }
 
 /**
- * Read every `KA` value from the in-use game tree into analyses rows (grouped
- * by model), and return that tree stringified with `KA` dropped. One parse;
- * strip is on the node tree (same as `stripKaFromNode`), not a text regex.
- * Collections keep games after the first via `replaceFirstGame`.
- * Cheap `sgfContainsKa` first — no KA means skip parse (plain import path).
+ * Read every `KA` value with an explicit `mid` into analyses rows (grouped by
+ * model), and return that tree stringified with `KA` dropped — including
+ * unlabeled values, which are not store rows. One parse; strip is on the node
+ * tree (same as `stripKaFromNode`), not a text regex. Collections keep games
+ * after the first via `replaceFirstGame`. Cheap `sgfContainsKa` first — no KA
+ * means skip parse (plain import path).
  */
 export async function extractAnalysesFromSgf(
   fileId: LibraryItemId,
@@ -105,7 +106,10 @@ export async function extractAnalysesFromSgf(
     for (const raw of values) {
       const data = parseKaJson(raw);
       if (!data) continue;
+      // No mid → skip (not a store key). Unlabeled KA still opens into the
+      // live cache; save stamps a real mid.
       const modelId = modelIdOf(data);
+      if (!modelId) continue;
       let bucket = byModel.get(modelId);
       if (!bucket) {
         bucket = { engineVersion: data.e ?? 1, results: {} };

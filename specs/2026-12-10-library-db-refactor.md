@@ -79,9 +79,11 @@ rewrites that care about embedded `KA` use `firstGameText` /
 ### Create / import (`createFile`, ZIP import)
 
 Incoming SGF is always split with `extractAnalysisInputsFromSgf`: plain →
-`contents`, any embedded `KA` (by `mid`, else unknown model id) →
-`analyses`. Import does not touch the live `analysisCache` (another game
-may be open).
+`contents`, embedded `KA` with an explicit `mid` → `analyses`. Unlabeled
+legacy `KA` (no `mid`) is stripped from `contents` but not stored under a
+fake model id — it only reaches `analyses` after open → live cache → save
+stamps the current model. Import does not touch the live `analysisCache`
+(another game may be open).
 
 ### Export / download
 

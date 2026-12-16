@@ -43,12 +43,13 @@ export function useSyncAnalysisCacheOnModelChange(
     aiSettings: ctx.aiSettings,
   }));
 
-  const analysisModelId = resolveAnalysisModelId({
-    name: customAIModel?.name,
-    quantization: customAIModel?.quantization,
-  });
   // null when no model is selected — clear without hydrate.
-  const currentModelKey = customAIModel ? analysisModelId : null;
+  const currentModelKey = customAIModel
+    ? resolveAnalysisModelId({
+        name: customAIModel.name,
+        quantization: customAIModel.quantization,
+      })
+    : null;
 
   const prevModelKeyRef = useRef<string | null | undefined>(undefined);
   const switchGenRef = useRef(0);
