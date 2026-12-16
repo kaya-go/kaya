@@ -53,18 +53,21 @@ export class IndexedDBStorage implements LibraryStorage {
   private initError: Error | null = null;
 
   async initialize(): Promise<void> {
-    // If already initialized, return immediately
-    if (this.db) return;
-
     // If initialization failed previously, throw the cached error
     if (this.initError) {
       throw this.initError;
     }
 
-    // If initialization is in progress, wait for it
+    // Always wait for an in-flight init: `this.db` is assigned before
+    // migrateSgfExtensions finishes, and that migration holds a readwrite on
+    // `meta`. Returning early here let refresh/getItem race the migration and
+    // queue forever if anything else nested another overlapping write.
     if (this.initPromise) {
       return this.initPromise;
     }
+
+    // If already initialized, return immediately
+    if (this.db) return;
 
     // Check if IndexedDB is available
     if (typeof indexedDB === 'undefined') {
@@ -110,20 +113,17 @@ export class IndexedDBStorage implements LibraryStorage {
    * This allows operations to wait for initialization if it's in progress.
    */
   private async ensureInitialized(): Promise<void> {
-    if (this.db) return;
-
-    // If there's an initialization in progress, wait for it
+    // Prefer waiting on initPromise even when `this.db` is already set — the
+    // connection is usable for new transactions only after migrations finish.
+    if (this.initError) {
+      throw this.initError;
+    }
     if (this.initPromise) {
       await this.initPromise;
       return;
     }
+    if (this.db) return;
 
-    // If there was an initialization error, throw it
-    if (this.initError) {
-      throw this.initError;
-    }
-
-    // Try to initialize
     await this.initialize();
   }
 
@@ -132,6 +132,24 @@ export class IndexedDBStorage implements LibraryStorage {
       throw new Error('Database not initialized. Please wait for initialization to complete.');
     }
     return this.db;
+  }
+
+  /**
+   * Close the IndexedDB connection. Needed on HMR dispose / page teardown —
+   * otherwise each reload opens another connection while abandoned readonly
+   * transactions on `contents` keep blocking every `readwrite` that touches it.
+   */
+  close(): void {
+    if (this.db) {
+      try {
+        this.db.close();
+      } catch {
+        // ignore — connection may already be closing
+      }
+      this.db = null;
+    }
+    this.initPromise = null;
+    this.initError = null;
   }
 
   /**

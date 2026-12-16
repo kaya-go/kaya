@@ -27,6 +27,30 @@ export function getLibraryStorage(): LibraryStorage {
 }
 
 /**
+ * Close and drop the singleton. Dev HMR and full reloads must not leave the
+ * previous `IDBDatabase` open — orphaned `contents` readonly txs block every
+ * later `readwrite` on meta/contents/analyses (see chrome://indexeddb-internals).
+ */
+export function resetLibraryStorage(): void {
+  if (storageInstance && storageInstance instanceof IndexedDBStorage) {
+    storageInstance.close();
+  }
+  storageInstance = null;
+}
+
+if (typeof import.meta !== 'undefined' && import.meta.hot) {
+  import.meta.hot.dispose(() => {
+    resetLibraryStorage();
+  });
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', () => {
+    resetLibraryStorage();
+  });
+}
+
+/**
  * Initialize the library storage.
  * Should be called before using the storage.
  */
