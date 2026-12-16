@@ -265,8 +265,8 @@ export function LibraryProvider({
     }
 
     // A collection keeps its other games as stored, damaged or not.
-    // `plain` is already KA-free for the open game. Game text + analysis
-    // commit in one transaction when persistence is on.
+    // When persistence is on, `plain` is KA-free for the open game and
+    // `analysis` rides along; when off, `plain` may still carry embedded KA.
     const merged = storedGameSave(stored, plain);
 
     // Progressive KA migration: if the open game (first tree) still embeds

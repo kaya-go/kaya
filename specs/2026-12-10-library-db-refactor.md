@@ -39,7 +39,9 @@ folder.
 `aiSettings.saveAnalysisToSgf` is the same product switch as before: it
 gates library **save → `analyses`** and **open / model-switch hydrate →
 analysisCache** (and non-library SGF inject/extract). It does **not** gate
-import or export.
+import or export. When the switch is off (or no model id yet),
+`persistLibraryGame` does **not** strip embedded `KA` from the tree — there
+is no `analyses` write, so stripping would destroy unmigrated analysis.
 
 Multi-game SGF collections keep the same idea as before: only the first
 game is opened and edited; `storedGameSave` / `replaceFirstGame` write that
@@ -71,10 +73,12 @@ rewrites that care about embedded `KA` use `firstGameText` /
 ### Update / save (`updateLoadedFile`, `saveCurrentGame`)
 
 - **Before:** stringify with injected `KA` → write one `items` row.
-- **After:** `persistLibraryGame` builds plain SGF (no `KA`) from the tree
-  and an analysis payload from `analysisCache`, then `updateFile` /
-  `createFile` writes plain → `contents` (+ meta size/metadata) and
-  analysis → `analyses`. Plain and analysis stay separate before the write.
+- **After (persistence on + model id):** `persistLibraryGame` strips `KA`
+  from the tree and builds an analysis payload from `analysisCache`, then
+  `updateFile` / `createFile` writes plain → `contents` (+ meta) and
+  analysis → `analyses`.
+- **After (persistence off or no model id):** stringify the tree as-is
+  (keep any embedded `KA`); do not write `analyses`.
 
 ### Create / import (`createFile`, ZIP import)
 
@@ -135,12 +139,12 @@ v2 leaves SGF text as stored — including any embedded `KA` — and does
 No library-wide one-shot migrate (that raced hydrate and could truncate
 collections). Split on normal I/O instead:
 
-| Moment     | Behaviour                                                                                                                                                         |
-| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Open**   | Leftover `KA` in first game → extract unlabeled into live cache. Plain `contents` → hydrate current-model `analyses` row.                                         |
-| **Save**   | Write plain `contents` + `analyses`. If `contents` still had `KA`, expand every `mid` bucket into `analyses` (live cache overlays the current model), then plain. |
-| **Import** | Eager split on create (above).                                                                                                                                    |
-| **Export** | Re-embed stored `analyses` as `KA` when rows exist.                                                                                                               |
+| Moment     | Behaviour                                                                                                                                                                                                                                                         |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Open**   | Leftover `KA` in first game → extract unlabeled into live cache. Plain `contents` → hydrate current-model `analyses` row.                                                                                                                                         |
+| **Save**   | Persistence on + model id: write plain `contents` + `analyses`. If `contents` still had `KA`, expand every `mid` bucket into `analyses` (live cache overlays the current model), then plain. Persistence off / no model: keep embedded `KA`, no `analyses` write. |
+| **Import** | Eager split on create (above).                                                                                                                                                                                                                                    |
+| **Export** | Re-embed stored `analyses` as `KA` when rows exist.                                                                                                                                                                                                               |
 
 Until a file is saved (or imported under the new code), `contents` may
 still hold legacy `KA`; open prefers that text for the live cache, then

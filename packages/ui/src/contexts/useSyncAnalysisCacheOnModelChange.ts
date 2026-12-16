@@ -63,6 +63,15 @@ export function useSyncAnalysisCacheOnModelChange(
 
     if (prevModelKeyRef.current === currentModelKey) return;
 
+    // Model library resolves after mount: null → first real key is "became
+    // available", not a user switch. Clearing here would wipe auto-save / open
+    // KA that already filled the cache (same skip as the old prevModelRef ===
+    // null guard in AIAnalysisContext).
+    if (prevModelKeyRef.current === null && currentModelKey !== null) {
+      prevModelKeyRef.current = currentModelKey;
+      return;
+    }
+
     prevModelKeyRef.current = currentModelKey;
     const gen = ++switchGenRef.current;
     const fileId = openedFileIdRef.current;

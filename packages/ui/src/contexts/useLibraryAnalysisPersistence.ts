@@ -59,10 +59,13 @@ type LibraryGamePersist = {
 };
 
 /**
- * Build plain game text + analyses write from the live tree and cache.
- * Drops KA on a tree copy before stringify (no inject→strip). Does not
- * touch IndexedDB — callers pass `analysis` / `analyses` into `updateFile` /
- * `createFile`. Returns null when there is no exportable tree.
+ * Build game text + analyses write from the live tree and cache.
+ * When persistence is on and a model id exists: strip KA and return an
+ * `analysis` row (no inject→strip). When off or no model: leave any KA on
+ * the tree alone — we are not writing `analyses`, so stripping would destroy
+ * unmigrated embedded analysis with no store copy. Does not touch IndexedDB —
+ * callers pass `analysis` / `analyses` into `updateFile` / `createFile`.
+ * Returns null when there is no exportable tree.
  */
 export function usePersistLibraryGame() {
   const modelId = useCurrentAnalysisModelId();
@@ -78,10 +81,11 @@ export function usePersistLibraryGame() {
     const rootNode = gameTree.get(rootId);
     if (!rootNode) return null;
 
-    const plain = stringifySGF([withUtf8Charset(stripKaFromNode(rootNode))]);
     if (!aiSettings.saveAnalysisToSgf || !modelId) {
-      return { plain };
+      // Preserve KA still on the nodes — not migrating into `analyses`.
+      return { plain: stringifySGF([withUtf8Charset(rootNode)]) };
     }
+    const plain = stringifySGF([withUtf8Charset(stripKaFromNode(rootNode))]);
     const analysis = await analysisCacheToInput(modelId, analysisCache.current);
     return { plain, analysis };
   }, [aiSettings.saveAnalysisToSgf, analysisCache, gameTree, modelId, rootId]);
