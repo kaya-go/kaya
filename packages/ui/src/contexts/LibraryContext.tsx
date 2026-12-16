@@ -69,9 +69,15 @@ export function LibraryProvider({
   // still hold autosave / a blank game. Only skip openFile once this session
   // has actually loaded that id into the tree.
   const openedContentIdRef = useRef<LibraryItemId | null>(null);
+  // Shared with model-switch hydrate: ++ when the open file changes so an
+  // in-flight clear→hydrate does not write into the next game's cache.
+  const analysisHydrateGenRef = useRef(0);
+  const bumpAnalysisHydrateGen = useCallback(() => {
+    analysisHydrateGenRef.current += 1;
+  }, []);
   // Clear→hydrate live analysis when the AI model changes (needs open file id;
   // no flush of the previous model's cache — only explicit save writes it).
-  useSyncAnalysisCacheOnModelChange(openedContentIdRef);
+  useSyncAnalysisCacheOnModelChange(openedContentIdRef, analysisHydrateGenRef);
 
   // Unsaved changes dialog state
   const [showUnsavedDialog, setShowUnsavedDialog] = useState(false);
@@ -203,10 +209,11 @@ export function LibraryProvider({
   // Deleting a folder deletes its files: drop the open file's id if it went too.
   const forgetLoadedFileIfGone = useCallback(async () => {
     if (loadedFileId && !(await getLibraryStorage().getItem(loadedFileId))) {
+      bumpAnalysisHydrateGen();
       openedContentIdRef.current = null;
       setLoadedFileId(null);
     }
-  }, [loadedFileId, setLoadedFileId]);
+  }, [loadedFileId, setLoadedFileId, bumpAnalysisHydrateGen]);
 
   const deleteItem = useCallback(
     async (id: LibraryItemId) => {
@@ -353,6 +360,9 @@ export function LibraryProvider({
         return [];
       }
 
+      // Cancel in-flight model-switch hydrate before replacing the editor game.
+      bumpAnalysisHydrateGen();
+
       const storage = getLibraryStorage();
       const item = await storage.getItem(id);
       if (!item || item.type !== 'file' || !onFileOpen) return [];
@@ -378,13 +388,21 @@ export function LibraryProvider({
       setLoadedFileId(id);
       return defects;
     },
-    [onFileOpen, loadedFileId, checkUnsavedChanges, setLoadedFileId, applyLibraryAnalysisOnOpen]
+    [
+      onFileOpen,
+      loadedFileId,
+      checkUnsavedChanges,
+      setLoadedFileId,
+      applyLibraryAnalysisOnOpen,
+      bumpAnalysisHydrateGen,
+    ]
   );
 
   const clearLoadedFile = useCallback(() => {
+    bumpAnalysisHydrateGen();
     openedContentIdRef.current = null;
     setLoadedFileId(null);
-  }, [setLoadedFileId]);
+  }, [setLoadedFileId, bumpAnalysisHydrateGen]);
 
   // live tree/cache → new library file, then mark it open
   const saveCurrentGame = useCallback(
@@ -406,12 +424,21 @@ export function LibraryProvider({
       if (parentId) {
         expandFolder(parentId);
       }
+      // New library id for the same tree — cancel hydrate keyed to the old id.
+      bumpAnalysisHydrateGen();
       openedContentIdRef.current = file.id;
       setLoadedFileId(file.id);
       onSaveComplete?.();
       return file;
     },
-    [persistLibraryGame, refresh, expandFolder, setLoadedFileId, onSaveComplete]
+    [
+      persistLibraryGame,
+      refresh,
+      expandFolder,
+      setLoadedFileId,
+      onSaveComplete,
+      bumpAnalysisHydrateGen,
+    ]
   );
 
   const updateFile = useCallback(
@@ -427,11 +454,12 @@ export function LibraryProvider({
     const storage = getLibraryStorage();
     await storage.clear();
     setSelectedId(null);
+    bumpAnalysisHydrateGen();
     openedContentIdRef.current = null;
     setLoadedFileId(null);
     setExpandedIds(new Set());
     await refresh();
-  }, [refresh, setSelectedId, setLoadedFileId, setExpandedIds]);
+  }, [refresh, setSelectedId, setLoadedFileId, setExpandedIds, bumpAnalysisHydrateGen]);
 
   const value = useMemo<LibraryContextValue>(
     () => ({

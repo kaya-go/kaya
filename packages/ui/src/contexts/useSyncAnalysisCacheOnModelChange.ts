@@ -2,10 +2,14 @@
  * On AI model switch: clear the live analysis cache, then load this model's
  * row from the library analyses store when one exists.
  * Lives under LibraryProvider (has the open file id) and GameTreeProvider.
+ *
+ * In-flight hydrate is keyed by `hydrateGenRef`: this hook bumps it on each
+ * real model switch; LibraryProvider bumps it when the open file changes so a
+ * superseded hydrate does not write into the next game's shared cache.
  */
 
 import { useEffect, useRef } from 'react';
-import type { RefObject } from 'react';
+import type { MutableRefObject, RefObject } from 'react';
 import { DEFAULT_KOMI } from '@kaya/ai-engine';
 import { getLibraryStorage } from '@kaya/game-library';
 import type { LibraryItemId } from '@kaya/game-library';
@@ -18,9 +22,12 @@ import { hydrateAnalysisCacheForModel, resolveAnalysisModelId } from '../utils/l
  *   editor this session (`openedContentIdRef` in LibraryProvider). Not the
  *   localStorage highlight alone — a restored id without an open must not
  *   hydrate against the wrong game.
+ * @param hydrateGenRef - shared generation; ++ on model switch here and on
+ *   open/clear in LibraryProvider to cancel in-flight hydrate.
  */
 export function useSyncAnalysisCacheOnModelChange(
-  openedFileIdRef: RefObject<LibraryItemId | null>
+  openedFileIdRef: RefObject<LibraryItemId | null>,
+  hydrateGenRef: MutableRefObject<number>
 ): void {
   const { queue } = useAIEngine();
   const {
@@ -52,7 +59,6 @@ export function useSyncAnalysisCacheOnModelChange(
     : null;
 
   const prevModelKeyRef = useRef<string | null | undefined>(undefined);
-  const switchGenRef = useRef(0);
 
   useEffect(() => {
     // Skip the first run so open/hydrate is not raced by a spurious switch.
@@ -73,10 +79,14 @@ export function useSyncAnalysisCacheOnModelChange(
     }
 
     prevModelKeyRef.current = currentModelKey;
-    const gen = ++switchGenRef.current;
+    const gen = ++hydrateGenRef.current;
     const fileId = openedFileIdRef.current;
-    const persist = aiSettings.saveAnalysisToSgf;
+    // Capture tree/komi at switch time — open must not re-enter this effect.
+    const tree = gameTree;
+    const dimensions = gameInfo;
     const komi = gameInfo.komi ?? DEFAULT_KOMI;
+    const persist = aiSettings.saveAnalysisToSgf;
+    const isStale = () => gen !== hydrateGenRef.current || openedFileIdRef.current !== fileId;
 
     // Stop in-flight work before mutating the shared cache map.
     queue?.cancelAll();
@@ -85,17 +95,18 @@ export function useSyncAnalysisCacheOnModelChange(
     void (async () => {
       try {
         // Only load when IndexedDB already has this exact model row.
-        if (persist && fileId && currentModelKey && gameTree) {
+        if (persist && fileId && currentModelKey && tree) {
           const n = await hydrateAnalysisCacheForModel(
             getLibraryStorage(),
             fileId,
             currentModelKey,
-            gameTree,
+            tree,
             analysisCache.current,
-            gameInfo,
-            komi
+            dimensions,
+            komi,
+            isStale
           );
-          if (gen !== switchGenRef.current) return;
+          if (isStale()) return;
           if (n > 0) {
             console.log(
               `[Library] Hydrated ${n} analysed positions after switch to ${currentModelKey}`
@@ -103,24 +114,26 @@ export function useSyncAnalysisCacheOnModelChange(
           }
         }
       } catch (err) {
-        if (gen !== switchGenRef.current) return;
+        if (isStale()) return;
         console.warn('[Library] Failed to hydrate analysis cache on model switch:', err);
         analysisCache.current.clear();
       } finally {
-        if (gen !== switchGenRef.current) return;
+        if (isStale()) return;
         updateAnalysisCacheSize();
         setAnalysisResult(null);
         markAnalysisClean();
       }
     })();
+    // gameTree / gameInfo read at switch time only — opening another file must
+    // not re-enter (LibraryProvider bumps hydrateGenRef to cancel instead).
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- see above
   }, [
     currentModelKey,
     openedFileIdRef,
+    hydrateGenRef,
     queue,
     aiSettings.saveAnalysisToSgf,
     analysisCache,
-    gameTree,
-    gameInfo,
     updateAnalysisCacheSize,
     setAnalysisResult,
     markAnalysisClean,

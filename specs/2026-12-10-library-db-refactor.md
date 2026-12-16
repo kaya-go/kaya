@@ -113,9 +113,18 @@ On model switch (`useSyncAnalysisCacheOnModelChange`):
    the **new** model, hydrate it; otherwise leave the cache empty.
 3. Mark analysis clean so hydrate is not treated as unsaved edits.
 
+In-flight hydrate is keyed by a shared generation (`analysisHydrateGenRef`):
+the hook bumps it on each real model switch; `openFile` / clear / save-as
+bump it when the open file id changes. After the IndexedDB read (and before
+writing the shared cache or `markAnalysisClean`), hydrate bails if the
+generation moved on or `openedContentIdRef` no longer matches the file id
+captured at switch start — so opening B mid-hydrate for A cannot seed B’s
+cache with A’s positions.
+
 Switch does **not** flush the previous model’s live cache to IndexedDB —
 only an explicit save writes `analyses`. Open hydrate (section 2) follows
-the same single-model rule.
+the same single-model rule. `null` → first real model key is model-library
+ready, not a user switch (do not clear).
 
 ## 4. Migration
 

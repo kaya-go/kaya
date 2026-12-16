@@ -90,6 +90,9 @@ async function hydrateAnalysisCacheFromRecord(
  * match). Missing row → empty cache. Embedded `KA` open (progressive) takes
  * unlabeled via extract without prefer; save splits mid buckets into
  * `analyses`.
+ *
+ * `isStale` (optional): after the IndexedDB read, skip writing if the caller
+ * has moved on (model switch superseded, or another file opened).
  */
 export async function hydrateAnalysisCacheForModel(
   storage: Pick<LibraryStorage, 'getAnalysis'>,
@@ -98,9 +101,11 @@ export async function hydrateAnalysisCacheForModel(
   tree: GameTree<SGFProperty>,
   cache: Map<string, AnalysisResult>,
   dimensions: BoardDimensions,
-  komi: number
+  komi: number,
+  isStale?: () => boolean
 ): Promise<number> {
   const current = await storage.getAnalysis(fileId, modelId);
+  if (isStale?.()) return 0;
   if (!current || Object.keys(current.results).length === 0) return 0;
   return hydrateAnalysisCacheFromRecord(tree, current, cache, dimensions, komi);
 }
