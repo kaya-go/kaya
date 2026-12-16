@@ -77,7 +77,7 @@ export function LibraryProvider({
   }, []);
   // Clear→hydrate live analysis when the AI model changes (needs open file id;
   // no flush of the previous model's cache — only explicit save writes it).
-  useSyncAnalysisCacheOnModelChange(openedContentIdRef, analysisHydrateGenRef);
+  useSyncAnalysisCacheOnModelChange(openedContentIdRef, loadedFileId, analysisHydrateGenRef);
 
   // Unsaved changes dialog state
   const [showUnsavedDialog, setShowUnsavedDialog] = useState(false);

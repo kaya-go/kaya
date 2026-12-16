@@ -19,14 +19,17 @@ import { hydrateAnalysisCacheForModel, resolveAnalysisModelId } from '../utils/l
 
 /**
  * @param openedFileIdRef - library file whose content is actually in the
- *   editor this session (`openedContentIdRef` in LibraryProvider). Not the
- *   localStorage highlight alone — a restored id without an open must not
- *   hydrate against the wrong game.
+ *   editor this session (`openedContentIdRef` in LibraryProvider). Prefer this
+ *   over `loadedFileId` when set.
+ * @param loadedFileId - localStorage-restored highlight; used after refresh
+ *   when the session has not re-opened yet (`openedFileIdRef` is still null).
+ *   Same association save already trusts via `updateLoadedFile`.
  * @param hydrateGenRef - shared generation; ++ on model switch here and on
  *   open/clear in LibraryProvider to cancel in-flight hydrate.
  */
 export function useSyncAnalysisCacheOnModelChange(
   openedFileIdRef: RefObject<LibraryItemId | null>,
+  loadedFileId: LibraryItemId | null,
   hydrateGenRef: MutableRefObject<number>
 ): void {
   const { queue } = useAIEngine();
@@ -59,6 +62,9 @@ export function useSyncAnalysisCacheOnModelChange(
     : null;
 
   const prevModelKeyRef = useRef<string | null | undefined>(undefined);
+  // Latest highlight for isStale — avoid closing over a stale loadedFileId.
+  const loadedFileIdRef = useRef(loadedFileId);
+  loadedFileIdRef.current = loadedFileId;
 
   useEffect(() => {
     // Skip the first run so open/hydrate is not raced by a spurious switch.
@@ -80,13 +86,15 @@ export function useSyncAnalysisCacheOnModelChange(
 
     prevModelKeyRef.current = currentModelKey;
     const gen = ++hydrateGenRef.current;
-    const fileId = openedFileIdRef.current;
+    // Prefer this-session open; fall back to restored highlight after refresh.
+    const fileId = openedFileIdRef.current ?? loadedFileIdRef.current;
     // Capture tree/komi at switch time — open must not re-enter this effect.
     const tree = gameTree;
     const dimensions = gameInfo;
     const komi = gameInfo.komi ?? DEFAULT_KOMI;
     const persist = aiSettings.saveAnalysisToSgf;
-    const isStale = () => gen !== hydrateGenRef.current || openedFileIdRef.current !== fileId;
+    const effectiveFileId = () => openedFileIdRef.current ?? loadedFileIdRef.current;
+    const isStale = () => gen !== hydrateGenRef.current || effectiveFileId() !== fileId;
 
     // Stop in-flight work before mutating the shared cache map.
     queue?.cancelAll();
