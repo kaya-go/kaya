@@ -7,7 +7,9 @@ import type {
   LibraryStats,
   ImportResult,
 } from '@kaya/game-library';
+import type { GameTree } from '@kaya/gametree';
 import type { SgfDefect } from '@kaya/sgf';
+import type { SGFProperty } from '../types/game';
 
 /**
  * What a duplication made, and the items it could not copy. One failure does
@@ -110,9 +112,15 @@ export interface LibraryContextValue {
 
 export interface LibraryProviderProps {
   children: ReactNode;
-  /** Callback when a file is opened */
-  /** Loads the content into the editor. A rejection means the file is not opened. */
-  onFileOpen?: (content: string, name: string) => void | Promise<void>;
+  /**
+   * Loads the content into the editor. Must resolve to the tree `loadSGFAsync`
+   * returned so analysis hydrate/extract can run before React commits the
+   * new game into context. A rejection means the file is not opened.
+   */
+  onFileOpen?: (
+    content: string,
+    name: string
+  ) => GameTree<SGFProperty> | Promise<GameTree<SGFProperty>>;
   /** Check if there are unsaved changes */
   getIsDirty?: () => boolean;
   /** Callback after successful save (to reset dirty state) */

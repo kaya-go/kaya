@@ -17,7 +17,12 @@ import { useCallback } from 'react';
 import { DEFAULT_KOMI } from '@kaya/ai-engine';
 import { getLibraryStorage } from '@kaya/game-library';
 import type { AnalysisInput, LibraryItemId } from '@kaya/game-library';
-import { stringify as stringifySGF, withUtf8Charset } from '@kaya/sgf';
+import type { GameTree } from '@kaya/gametree';
+import {
+  extractGameInfo as extractGameInfoFromSGF,
+  stringify as stringifySGF,
+  withUtf8Charset,
+} from '@kaya/sgf';
 import { useGameTreeSelector } from './selectors/useGameTreeSelector';
 import {
   analysisCacheToInput,
@@ -26,6 +31,7 @@ import {
 } from '../utils/libraryAnalyses';
 import { extractAnalysesFromSgf } from '../utils/librarySgfAnalyses';
 import { extractAnalysisFromTree, stripKaFromNode } from '../utils/sgfAnalysis';
+import type { SGFProperty } from '../types/game';
 
 function useCurrentAnalysisModelId(): string {
   return useGameTreeSelector(ctx => {
@@ -84,34 +90,36 @@ export function usePersistLibraryGame() {
 /**
  * After the editor has loaded a library SGF: fill analysis from embedded `KA`
  * (progressive: unlabeled, no prefer) or from the analyses store when plain.
- * Always resets the analysis dirty baseline so a successful open is clean.
+ *
+ * `tree` must be the tree `loadSGFAsync` just returned — context still holds
+ * the previous game until React commits. Only bumps the analysis clean
+ * baseline (`markAnalysisClean`); never `setIsDirty(false)`, which would
+ * re-point `cleanTreeRef` at a stale tree and mark the open file dirty.
  */
 export function useApplyLibraryAnalysisOnOpen() {
   const modelId = useCurrentAnalysisModelId();
-  const { gameTree, gameInfo, analysisCache, updateAnalysisCacheSize, aiSettings, setIsDirty } =
+  const { analysisCache, updateAnalysisCacheSize, aiSettings, markAnalysisClean } =
     useGameTreeSelector(ctx => ({
-      gameTree: ctx.gameTree,
-      gameInfo: ctx.gameInfo,
       analysisCache: ctx.analysisCache,
       updateAnalysisCacheSize: ctx.updateAnalysisCacheSize,
       aiSettings: ctx.aiSettings,
-      setIsDirty: ctx.setIsDirty,
+      markAnalysisClean: ctx.markAnalysisClean,
     }));
 
   return useCallback(
-    async (fileId: LibraryItemId, fromKa: boolean) => {
-      if (!aiSettings.saveAnalysisToSgf || !gameTree) {
-        setIsDirty(false);
+    async (fileId: LibraryItemId, fromKa: boolean, tree: GameTree<SGFProperty>) => {
+      if (!aiSettings.saveAnalysisToSgf) {
         return;
       }
 
+      const gameInfo = extractGameInfoFromSGF(tree.root);
       const komi = gameInfo.komi ?? DEFAULT_KOMI;
 
       if (fromKa) {
         // Progressive KA migration: contents still has KA (no mid). Omit
         // prefer so extract takes unlabeled; mid must match if prefer were set.
         analysisCache.current.clear();
-        const n = extractAnalysisFromTree(gameTree, analysisCache.current, gameInfo, komi);
+        const n = extractAnalysisFromTree(tree, analysisCache.current, gameInfo, komi);
         if (n > 0) {
           console.log(`[Library] Loaded ${n} analysed positions from embedded KA`);
           updateAnalysisCacheSize();
@@ -122,7 +130,7 @@ export function useApplyLibraryAnalysisOnOpen() {
             getLibraryStorage(),
             fileId,
             modelId,
-            gameTree,
+            tree,
             analysisCache.current,
             gameInfo,
             komi
@@ -136,16 +144,14 @@ export function useApplyLibraryAnalysisOnOpen() {
         }
       }
 
-      // Clean baseline after KA extract or store hydrate — not before.
-      setIsDirty(false);
+      // Analysis baseline only — loadSGFAsync already marked the tree clean.
+      markAnalysisClean();
     },
     [
       aiSettings.saveAnalysisToSgf,
       analysisCache,
-      gameInfo,
-      gameTree,
+      markAnalysisClean,
       modelId,
-      setIsDirty,
       updateAnalysisCacheSize,
     ]
   );

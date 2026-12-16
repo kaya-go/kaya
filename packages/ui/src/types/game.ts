@@ -311,7 +311,10 @@ export interface GameTreeContextValue {
   removeMarker: (vertex: Vertex) => void;
   clearAllMarkersAndLabels: () => void;
   clearSetupStones: () => void;
-  loadSGFAsync: (sgfContent: string, options?: { extractEmbeddedKa?: boolean }) => Promise<void>;
+  loadSGFAsync: (
+    sgfContent: string,
+    options?: { extractEmbeddedKa?: boolean }
+  ) => Promise<GameTree<SGFProperty>>;
   exportSGF: () => string;
   newGame: (config?: NewGameConfig) => void;
   fileName: string | null;

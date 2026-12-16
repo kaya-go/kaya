@@ -115,10 +115,11 @@ function LibraryProviderWrapper({ versionData }: { versionData: VersionData | un
   // Callback when a file is opened from the library
   const handleFileOpen = useCallback(
     async (content: string, name: string) => {
-      await loadSGFAsync(content, { extractEmbeddedKa: false });
+      const tree = await loadSGFAsync(content, { extractEmbeddedKa: false });
       setFileName(name);
       // Switch to board view on mobile when a file is loaded
       setActiveMobileTab('board');
+      return tree;
     },
     [loadSGFAsync, setFileName]
   );

@@ -21,7 +21,7 @@ interface UseGameTreeSGFOperationsParams {
   coreLoadSGFAsync: (
     content: string,
     onParsed?: (tree: GameTree<SGFProperty>) => void
-  ) => Promise<void>;
+  ) => Promise<GameTree<SGFProperty>>;
   coreCreateNewGame: (config?: NewGameConfig) => void;
   isTreeDirty: boolean;
   markTreeClean: () => void;
@@ -129,16 +129,18 @@ export function useGameTreeSGFOperations({
   // Load SGF. The analysis cache and the undo history belong to the game being
   // replaced, so they go only once the new content has parsed: a file that
   // fails leaves the current game with its analysis and its history.
+  // Returns the new tree immediately (before the provider re-renders).
   const loadSGFAsync = useCallback(
     async (content: string, options?: { extractEmbeddedKa?: boolean }) => {
       const extractEmbeddedKa = options?.extractEmbeddedKa !== false;
-      await coreLoadSGFAsync(content, tree => {
+      const tree = await coreLoadSGFAsync(content, loaded => {
         analysisCache.current.clear();
         clearHistory();
-        if (extractEmbeddedKa) extractAnalysisFromParsed(tree);
+        if (extractEmbeddedKa) extractAnalysisFromParsed(loaded);
       });
       setCleanAnalysisCacheSize(analysisCache.current.size);
       setForcedDirty(false);
+      return tree;
     },
     [analysisCache, clearHistory, extractAnalysisFromParsed, coreLoadSGFAsync]
   );

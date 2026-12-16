@@ -143,3 +143,15 @@ collections). Split on normal I/O instead:
 Until a file is saved (or imported under the new code), `contents` may
 still hold legacy `KA`; open prefers that text for the live cache, then
 the next save finishes the split.
+
+### Open hydrate must use the loaded tree, not context
+
+`loadSGFAsync` resolves (and returns the new `GameTree`) before React
+commits the provider re-render, so `useGameTreeSelector`'s `gameTree` is
+still the previous game. Library `openFile` therefore passes the returned
+tree into `applyLibraryAnalysisOnOpen`. That path only calls
+`markAnalysisClean()` after extract/hydrate — never `setIsDirty(false)`,
+which would re-point `cleanTreeRef` at the stale tree and show the orange
+dirty dot on every legacy-`KA` open (the sync `fromKa` branch used to hit
+this every time; the async store-hydrate path often escaped because IndexedDB
+yielded long enough for a commit).

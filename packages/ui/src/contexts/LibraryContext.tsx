@@ -14,11 +14,13 @@ import React, {
   useRef,
 } from 'react';
 import { getLibraryStorage, ROOT_FOLDER_ID, type LibraryItemId } from '@kaya/game-library';
+import type { GameTree } from '@kaya/gametree';
 import type { SgfDefect } from '@kaya/sgf';
 import {
   UnsavedChangesDialog,
   type UnsavedChangesAction,
 } from '../components/dialogs/UnsavedChangesDialog';
+import type { SGFProperty } from '../types/game';
 import type { LibraryContextValue, LibraryProviderProps } from './library-types';
 import { useLibrarySelection } from './useLibrarySelection';
 import { useLibraryFileOps } from './useLibraryFileOps';
@@ -362,9 +364,16 @@ export function LibraryProvider({
       const nameWithExt = item.name.toLowerCase().endsWith('.sgf') ? item.name : `${item.name}.sgf`;
       // Marked as the open file only once the editor has it: a content the
       // editor refuses leaves the game in place, under its own name.
-      const defects = await openStoredGame(sgf, content => onFileOpen(content, nameWithExt));
-      // Progressive KA migration: KA still in contents → extract; plain → store.
-      await applyLibraryAnalysisOnOpen(id, fromKa);
+      // Capture the tree loadSGFAsync returns — context is still the previous
+      // game until React commits, so hydrate/extract must not read gameTree.
+      let openedTree: GameTree<SGFProperty> | undefined;
+      const defects = await openStoredGame(sgf, async content => {
+        openedTree = await onFileOpen(content, nameWithExt);
+      });
+      if (openedTree) {
+        // Progressive KA migration: KA still in contents → extract; plain → store.
+        await applyLibraryAnalysisOnOpen(id, fromKa, openedTree);
+      }
       openedContentIdRef.current = id;
       setLoadedFileId(id);
       return defects;

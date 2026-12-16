@@ -9,6 +9,7 @@ import { loadContentOrOGSUrl, isOGSUrl, getFilenameForSGF } from '../../services
 import { isTauriApp, readClipboardText } from '@kaya/platform';
 import { decodeSgf, isSgfValidationError } from '@kaya/sgf';
 import type { ToastType } from '../ui/Toast';
+import type { GameTreeContextValue } from '../../types/game';
 import {
   formatImportResultError,
   formatImportResultWarning,
@@ -57,7 +58,7 @@ interface UseTauriDragDropParams {
   updateDragState: (dragging: boolean) => void;
   updateLibraryState: (over: boolean) => void;
   isOverLibraryRef: MutableRefObject<boolean>;
-  loadSGFAsync: (sgf: string) => Promise<void>;
+  loadSGFAsync: GameTreeContextValue['loadSGFAsync'];
   setFileName: (name: string) => void;
   uploadModel: (file: File) => Promise<void>;
   clearLoadedFile: () => void;
@@ -243,7 +244,7 @@ export function useTauriDragDrop({
 // --- Paste handler hook ---
 
 interface UsePasteHandlerParams {
-  loadSGFAsync: (sgf: string) => Promise<void>;
+  loadSGFAsync: GameTreeContextValue['loadSGFAsync'];
   setFileName: (name: string) => void;
   clearLoadedFile: () => void;
   checkUnsavedChanges: () => Promise<boolean>;
