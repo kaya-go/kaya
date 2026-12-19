@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.6.0] - 2026-12-19
+
+The library now keeps a separate analysis for each AI model, so switching models no longer loses earlier results, and large libraries list faster because games are only read when you open them. Your library is converted the first time you open this version; older versions of Kaya cannot open it afterwards.
+
+### <!-- 2 -->🚜 Refactor
+
+- *(game-library)* Split IndexedDB into meta, contents, and analyses stores ([#266](https://github.com/kaya-go/kaya/issues/266)) by @xifeiwu
+
+### 🙏 Contributors
+
+- @xifeiwu
+- @github-actions[bot]
+
 ## [0.5.2] - 2026-12-05
 
 On Linux x86_64, the desktop app now runs AI analysis on the GPU through Vulkan, with the usual NVIDIA, AMD or Intel driver, and stays on the CPU where no GPU is available. The library gets cut, copy and paste, and Shift or Ctrl/Cmd selects several files as in a file manager.
@@ -24,12 +37,14 @@ On Linux x86_64, the desktop app now runs AI analysis on the GPU through Vulkan,
 
 - *(ci)* Bump amannn/action-semantic-pull-request from 6.1.2 to 6.1.4 ([#262](https://github.com/kaya-go/kaya/issues/262)) by @dependabot[bot]
 
+- Release v0.5.2 ([88076d0](https://github.com/kaya-go/kaya/commit/88076d019488b7da4993079c060fe046341bbfe7)) by @github-actions[bot]
+
 ### 🙏 Contributors
 
+- @github-actions[bot]
 - @hadim
 - @xifeiwu
 - @dependabot[bot]
-- @github-actions[bot]
 
 ## [0.5.1] - 2026-11-20
 
