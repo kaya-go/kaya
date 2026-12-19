@@ -2,8 +2,8 @@
  * UI bridge: SGF `KA` ↔ library `analyses` (multi-value / multi-model).
  * Storage stays plain `getSgf` / `getAnalyses`; export/import call these helpers.
  *
- * Legacy `KA` still in `contents` is the open-time source until a save (or
- * import) splits it into plain text + `analyses` — no batch migration.
+ * Legacy `KA` still in `contents` is the open-time source until a save splits
+ * it into plain text + `analyses` — no batch migration.
  */
 
 import type {
@@ -15,7 +15,8 @@ import type {
   LibraryStorage,
 } from '@kaya/game-library';
 import { firstGameText, replaceFirstGame, stringify, type SGFNodeData } from '@kaya/sgf';
-import { KAYA_ANALYSIS_PROPERTY, stripKaFromNode } from './sgfAnalysis';
+import type { GameTreeNode } from '@kaya/gametree';
+import { KAYA_ANALYSIS_PROPERTY } from './sgfAnalysis';
 import { mapSgfNodePositions } from './librarySgfPositionHash';
 
 /** Parser already SGF-unescaped `node.data` values; only JSON.parse here. */
@@ -27,9 +28,9 @@ function parseKaJson(raw: string): KayaAnalysisData | null {
   }
 }
 
-/** Explicit `mid` only — unlabeled legacy KA is not an analyses-store key. */
-function modelIdOf(data: KayaAnalysisData): AnalysisModelId | null {
-  return data.mid && data.mid.length > 0 ? data.mid : null;
+/** Explicit `mid` only — unlabeled or unreadable KA has no analyses-store key. */
+function modelIdOf(data: KayaAnalysisData | null): AnalysisModelId | null {
+  return data?.mid || null;
 }
 
 /**
@@ -40,9 +41,18 @@ export function sgfContainsKa(sgf: string): boolean {
   return /\bKA\[/.test(firstGameText(sgf));
 }
 
+/** Set the `KA` values of a node of a throwaway tree; none removes the property. */
+function setKaValues(node: GameTreeNode<SGFNodeData>, values: readonly string[]): void {
+  const data: SGFNodeData = { ...node.data };
+  delete data[KAYA_ANALYSIS_PROPERTY];
+  if (values.length > 0) data[KAYA_ANALYSIS_PROPERTY] = [...values];
+  (node as { data: SGFNodeData }).data = data;
+}
+
 /**
  * Embed every analyses row into the SGF as multi-value `KA` (one value per
- * model that has a result at that position). `mid` is set on each JSON.
+ * model that has a result at that position). `mid` is set on each JSON. A `KA`
+ * the text still carries stays, unless one of the rows is for its model.
  * Only the first game tree is rewritten; later games in a collection stay
  * byte-identical via `replaceFirstGame`.
  */
@@ -52,9 +62,13 @@ export async function embedAnalysesIntoSgf(
 ): Promise<string> {
   if (records.length === 0) return sgf;
   const { tree, positions } = await mapSgfNodePositions(sgf);
+  const stored = new Set(records.map(record => record.modelId));
 
   for (const { node, positionHash } of positions) {
-    const values: string[] = [];
+    const values = (node.data[KAYA_ANALYSIS_PROPERTY] ?? []).filter(raw => {
+      const modelId = modelIdOf(parseKaJson(raw));
+      return modelId === null || !stored.has(modelId);
+    });
     for (const record of records) {
       const hit = record.results[positionHash];
       if (!hit) continue;
@@ -65,24 +79,25 @@ export async function embedAnalysesIntoSgf(
       // Raw JSON in node.data — stringify → escapeString handles SGF `\` / `]`.
       values.push(JSON.stringify(data));
     }
-    const data: SGFNodeData = { ...node.data };
-    delete data[KAYA_ANALYSIS_PROPERTY];
-    if (values.length > 0) {
-      data[KAYA_ANALYSIS_PROPERTY] = values;
-    }
-    (node as { data: SGFNodeData }).data = data;
+    setKaValues(node, values);
   }
 
   return replaceFirstGame(sgf, stringify([tree.root as never]));
 }
 
 /**
- * Read every `KA` value with an explicit `mid` into analyses rows (grouped by
- * model), and return that tree stringified with `KA` dropped — including
- * unlabeled values, which are not store rows. One parse; strip is on the node
- * tree (same as `stripKaFromNode`), not a text regex. Collections keep games
- * after the first via `replaceFirstGame`. Cheap `sgfContainsKa` first — no KA
- * means skip parse (plain import path).
+ * Move every `KA` value with an explicit `mid` into analyses rows (grouped by
+ * model), and return the text without the values that moved.
+ *
+ * A value without `mid` stays in the text. No row can hold it (the key names a
+ * model), so dropping it would destroy the analysis: every SGF and ZIP written
+ * by v0.5.2 and earlier is unlabeled, and so is what the editor saves to disk.
+ * It opens as legacy `KA` does, and the next save stores it under the current
+ * model.
+ *
+ * One parse, and the edit is on the node tree, not a text regex. Collections
+ * keep games after the first via `replaceFirstGame`. Cheap `sgfContainsKa`
+ * first — no KA means skip parse (plain import path).
  */
 export async function extractAnalysesFromSgf(
   fileId: LibraryItemId,
@@ -97,19 +112,18 @@ export async function extractAnalysesFromSgf(
     AnalysisModelId,
     { engineVersion: number; results: Record<string, KayaAnalysisData> }
   >();
-  let sawKa = false;
 
   for (const { node, positionHash } of positions) {
     const values = node.data[KAYA_ANALYSIS_PROPERTY];
     if (!values || values.length === 0) continue;
-    sawKa = true;
+    const kept: string[] = [];
     for (const raw of values) {
       const data = parseKaJson(raw);
-      if (!data) continue;
-      // No mid → skip (not a store key). Unlabeled KA still opens into the
-      // live cache; save stamps a real mid.
       const modelId = modelIdOf(data);
-      if (!modelId) continue;
+      if (!data || !modelId) {
+        kept.push(raw);
+        continue;
+      }
       let bucket = byModel.get(modelId);
       if (!bucket) {
         bucket = { engineVersion: data.e ?? 1, results: {} };
@@ -118,7 +132,11 @@ export async function extractAnalysesFromSgf(
       if (data.e != null) bucket.engineVersion = data.e;
       bucket.results[positionHash] = data;
     }
+    setKaValues(node, kept);
   }
+
+  // Nothing moved → keep the original text (avoid reformat).
+  if (byModel.size === 0) return { plain: sgf, records: [] };
 
   const updatedAt = Date.now();
   const records: AnalysisRecord[] = [...byModel.entries()].map(([modelId, bucket]) => ({
@@ -129,11 +147,8 @@ export async function extractAnalysesFromSgf(
     results: bucket.results,
   }));
 
-  // No KA → keep the original text (avoid reformat). Otherwise strip only the
-  // first game and splice it back so later games in a collection survive.
-  const plain = sawKa ? replaceFirstGame(sgf, stringify([stripKaFromNode(tree.root)])) : sgf;
-
-  return { plain, records };
+  // Splice the first game back so later games in a collection survive.
+  return { plain: replaceFirstGame(sgf, stringify([tree.root as never])), records };
 }
 
 export async function extractAnalysisInputsFromSgf(sgf: string): Promise<{

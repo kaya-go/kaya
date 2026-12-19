@@ -307,6 +307,10 @@
     "exportLibraryAsZip": "导出棋库为 ZIP",
     "clearLibrary": "清空棋库",
     "loading": "加载中...",
+    "openIssue": {
+      "blocked": "棋库需要更新，但 Kaya 仍在另一个标签页或窗口中打开。请将其关闭以继续。",
+      "newerVersion": "此棋库已由更新版本的 Kaya 升级。请重新加载页面或更新应用后再打开。"
+    },
     "emptyLibrary": "您的棋库是空的",
     "emptyLibraryHint": "将 SGF 文件拖放到此处或右键创建文件夹",
     "dropToAdd": "拖放以添加到棋库",

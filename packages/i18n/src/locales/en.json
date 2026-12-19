@@ -307,6 +307,10 @@
     "exportLibraryAsZip": "Export Library as ZIP",
     "clearLibrary": "Clear Library",
     "loading": "Loading...",
+    "openIssue": {
+      "blocked": "The library needs an update, but Kaya is open in another tab or window. Close it to continue.",
+      "newerVersion": "This library was updated by a newer version of Kaya. Reload the page or update the app to open it."
+    },
     "emptyLibrary": "Your library is empty",
     "emptyLibraryHint": "Drop SGF files here or right-click to create a folder",
     "dropToAdd": "Drop to add to Library",

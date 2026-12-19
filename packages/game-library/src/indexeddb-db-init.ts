@@ -125,7 +125,7 @@ export function idbRequest<T>(request: IDBRequest<T>): Promise<T> {
  *
  * 1. Split the v1 store `items` into `meta` and `contents`. Add `analyses`
  *    for analysis results.
- *    - property`content` moves to the `contents` store.
+ *    - property `content` moves to the `contents` store.
  *    - Other properties move to the `meta` store.
  *    - `analyses`: per-model analysis results. Key `['fileId', 'modelId']`,
  *      index `fileId`.
@@ -222,24 +222,52 @@ function migrateV1ToV2(upgradeTx: IDBTransaction): void {
   };
 }
 
+/** The stored library has a later schema than this build: a newer Kaya opened it. */
+export class LibraryVersionError extends Error {
+  constructor() {
+    super('The library was updated by a newer version of Kaya.');
+    this.name = 'LibraryVersionError';
+  }
+}
+
+export interface OpenDatabaseOptions {
+  /**
+   * The schema upgrade waits for another tab that still has the library open
+   * (v0.5.2 and earlier do not close it on `versionchange`). The open goes on
+   * and resolves once that tab is gone, so this is a notice, not a failure.
+   */
+  onBlocked?: () => void;
+}
+
 /**
  * Open the IndexedDB database, creating object stores and indexes if needed.
- * Includes a timeout to handle environments where IndexedDB may be blocked.
+ * Includes a timeout for environments where IndexedDB never answers. Once it
+ * answers with an upgrade to run, or one to wait for, the timeout is off: a
+ * large library may take longer, and giving up would not stop the upgrade.
  */
-export function openDatabase(): Promise<IDBDatabase> {
+export function openDatabase({ onBlocked }: OpenDatabaseOptions = {}): Promise<IDBDatabase> {
   const INIT_TIMEOUT_MS = 10000; // 10 seconds timeout
 
   return new Promise<IDBDatabase>((resolve, reject) => {
     let timeoutId: ReturnType<typeof setTimeout> | null = null;
     let completed = false;
 
-    const complete = (success: boolean, result?: IDBDatabase, error?: Error) => {
-      if (completed) return;
-      completed = true;
+    const stopTimeout = () => {
       if (timeoutId) {
         clearTimeout(timeoutId);
         timeoutId = null;
       }
+    };
+
+    const complete = (success: boolean, result?: IDBDatabase, error?: Error) => {
+      if (completed) {
+        // Nobody is waiting for this connection any more, and left open it
+        // would block the next upgrade.
+        result?.close();
+        return;
+      }
+      completed = true;
+      stopTimeout();
       if (success && result) {
         resolve(result);
       } else {
@@ -265,9 +293,11 @@ export function openDatabase(): Promise<IDBDatabase> {
         complete(
           false,
           undefined,
-          new Error(
-            'Failed to open library database. This may happen in private/incognito browsing mode.'
-          )
+          request.error?.name === 'VersionError'
+            ? new LibraryVersionError()
+            : new Error(
+                'Failed to open library database. This may happen in private/incognito browsing mode.'
+              )
         );
       };
 
@@ -276,6 +306,7 @@ export function openDatabase(): Promise<IDBDatabase> {
       };
 
       request.onupgradeneeded = event => {
+        stopTimeout();
         const oldVersion = event.oldVersion;
         const upgradeTx = (event.target as IDBOpenDBRequest).transaction;
 
@@ -285,11 +316,8 @@ export function openDatabase(): Promise<IDBDatabase> {
       };
 
       request.onblocked = () => {
-        complete(
-          false,
-          undefined,
-          new Error('Database is blocked. Please close other tabs using this application.')
-        );
+        stopTimeout();
+        onBlocked?.();
       };
     } catch (err) {
       complete(

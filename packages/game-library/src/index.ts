@@ -7,6 +7,7 @@
 export * from './types';
 export * from './utils';
 export { IndexedDBStorage } from './indexeddb-storage';
+export { LibraryVersionError } from './indexeddb-db-init';
 export type { ZipImportOptions, ZipExportOptions } from './indexeddb-zip-operations';
 
 import { IndexedDBStorage } from './indexeddb-storage';
@@ -54,7 +55,9 @@ if (typeof window !== 'undefined') {
  * Initialize the library storage.
  * Should be called before using the storage.
  */
-export async function initializeLibraryStorage(): Promise<void> {
+export async function initializeLibraryStorage(options?: {
+  onBlocked?: () => void;
+}): Promise<void> {
   const storage = getLibraryStorage();
-  await storage.initialize();
+  await storage.initialize(options);
 }

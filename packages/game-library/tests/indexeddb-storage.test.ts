@@ -21,6 +21,7 @@ import {
   CONTENTS_STORE_NAME,
   DB_NAME,
   DB_VERSION,
+  LibraryVersionError,
   META_STORE_NAME,
   PARENT_NAME_INDEX,
 } from '../src/indexeddb-db-init';
@@ -987,6 +988,51 @@ describe('DB upgrades', () => {
         resolve();
       };
     });
+  });
+});
+
+describe('a library open in two versions of Kaya', () => {
+  /** Another tab's connection, at `version`; `closes` is a build that lets go. */
+  function otherTab(version: number, closes: boolean): Promise<IDBDatabase> {
+    return new Promise((resolve, reject) => {
+      const open = indexedDB.open(DB_NAME, version);
+      open.onupgradeneeded = () => {
+        if (version === 1) open.result.createObjectStore('items', { keyPath: 'id' });
+      };
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const db = open.result;
+        if (closes) db.onversionchange = () => db.close();
+        resolve(db);
+      };
+    });
+  }
+
+  test('an upgrade held up by an older tab says so, then goes on when it closes', async () => {
+    globalThis.indexedDB = new IDBFactory();
+    const older = await otherTab(1, false);
+
+    storage = new IndexedDBStorage();
+    const blocked = Promise.withResolvers<void>();
+    let opened = false;
+    const opening = storage.initialize({ onBlocked: blocked.resolve }).then(() => (opened = true));
+    await blocked.promise;
+    expect(opened).toBe(false);
+
+    older.close();
+    await opening;
+    const created = await storage.createFile({ name: 'game.sgf', content: sgf() });
+    expect(await sgfText(created.id)).toBe(sgf());
+  });
+
+  test('lets a newer version upgrade, then says why it cannot read the library', async () => {
+    await storage.createFile({ name: 'game.sgf', content: sgf() });
+
+    // Resolves only if `storage` closes its connection.
+    const newer = await otherTab(DB_VERSION + 1, true);
+
+    await expect(storage.getAllItems()).rejects.toBeInstanceOf(LibraryVersionError);
+    newer.close();
   });
 });
 

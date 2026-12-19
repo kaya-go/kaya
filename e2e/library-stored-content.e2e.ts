@@ -189,6 +189,69 @@ test.describe('Library content stored by an earlier version', () => {
   });
 });
 
+test.describe('A library or a file from v0.5.2', () => {
+  // v0.5.2 wrote the analysis without naming its model, and so does the editor
+  // when it saves to disk.
+  const analysis = JSON.stringify({ w: 0.7, s: 2, v: 50, m: [], e: 2 }).replace(/\]/g, '\\]');
+  const ANALYSED = `(;GM[1]FF[4]SZ[19]KA[${analysis}];B[pd]KA[${analysis}];W[dp]KA[${analysis}])`;
+
+  // The chart line through the three positions. Flat, so never "visible".
+  const THREE_POINTS = /^M [^L]+L [^L]+L [^L]+$/;
+
+  test('an imported SGF keeps the analysis saved in it', async ({ page }) => {
+    await page.goto('/');
+    await page.locator('.library-panel input[type="file"]').setInputFiles({
+      name: 'analysed.sgf',
+      mimeType: 'application/x-go-sgf',
+      buffer: Buffer.from(ANALYSED),
+    });
+    await row(page, 'analysed.sgf').dblclick();
+    await expect(page.locator('.header-filename').first()).toContainText('analysed.sgf');
+    await expect(page.locator('.winrate-line')).toHaveAttribute('d', THREE_POINTS);
+  });
+
+  test('is upgraded once the tab that still has it open is closed', async ({ page, context }) => {
+    // A page of the same origin holding the v1 database, as a v0.5.2 tab does:
+    // it does not let go when asked to.
+    const older = await context.newPage();
+    await older.route('**/older-tab', route =>
+      route.fulfill({ contentType: 'text/html', body: '<title>older</title>' })
+    );
+    await older.goto('/older-tab');
+    await older.evaluate(
+      content =>
+        new Promise<void>((resolve, reject) => {
+          const open = indexedDB.open('kaya-library', 1);
+          open.onupgradeneeded = () => {
+            open.result.createObjectStore('items', { keyPath: 'id' }).put({
+              id: 'old',
+              name: 'old.sgf',
+              type: 'file',
+              parentId: null,
+              createdAt: 1,
+              updatedAt: 1,
+              content,
+              metadata: {},
+              size: content.length,
+            });
+          };
+          open.onerror = () => reject(open.error);
+          open.onsuccess = () => resolve();
+        }),
+      ANALYSED
+    );
+
+    await page.goto('/');
+    await expect(page.locator('.library-error')).toContainText('open in another tab or window');
+    await older.close();
+
+    await expect(row(page, 'old.sgf')).toBeVisible();
+    await expect(page.locator('.library-error')).toHaveCount(0);
+    await row(page, 'old.sgf').dblclick();
+    await expect(page.locator('.winrate-line')).toHaveAttribute('d', THREE_POINTS);
+  });
+});
+
 test.describe('Saving a game of a collection', () => {
   test('keeps the other games of the file', async ({ page }) => {
     const collection = '(;GM[1]FF[4]SZ[19]PB[One];B[pd])\n(;GM[1]FF[4]SZ[19]PB[Two];B[dd])';

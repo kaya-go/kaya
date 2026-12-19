@@ -244,8 +244,11 @@ export interface LibraryStats {
 
 /** Abstract interface for library storage */
 export interface LibraryStorage {
-  /** Initialize the storage (create database, etc.) */
-  initialize(): Promise<void>;
+  /**
+   * Initialize the storage (create database, etc.). `onBlocked` is called when
+   * a schema upgrade has to wait for another tab to let the library go.
+   */
+  initialize(options?: { onBlocked?: () => void }): Promise<void>;
 
   /** Get all items in a folder. Omit `parentId`, or pass `ROOT_FOLDER_ID`, for the root. */
   getItems(parentId?: LibraryItemId): Promise<LibraryItemMeta[]>;

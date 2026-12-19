@@ -36,6 +36,14 @@ import {
   ROOT_FOLDER_ID,
 } from './utils';
 import {
+  addWithUniqueName,
+  deleteAnalysisRows,
+  mutateMeta,
+  putAnalysisRows,
+  removeItem,
+  replaceFile,
+} from './indexeddb-transactions';
+import {
   openDatabase,
   migrateSgfExtensions,
   getMetaStore,
@@ -44,6 +52,7 @@ import {
   getAnalysesStore,
   idbRequest,
   transactionDone,
+  type OpenDatabaseOptions,
 } from './indexeddb-db-init';
 import { importZipToStorage, exportStorageToZip } from './indexeddb-zip-operations';
 
@@ -52,7 +61,7 @@ export class IndexedDBStorage implements LibraryStorage {
   private initPromise: Promise<void> | null = null;
   private initError: Error | null = null;
 
-  async initialize(): Promise<void> {
+  async initialize(options: OpenDatabaseOptions = {}): Promise<void> {
     // If initialization failed previously, throw the cached error
     if (this.initError) {
       throw this.initError;
@@ -79,13 +88,18 @@ export class IndexedDBStorage implements LibraryStorage {
 
     this.initPromise = (async () => {
       try {
-        this.db = await openDatabase();
+        this.db = await openDatabase(options);
 
         // Handle database connection being closed unexpectedly
         this.db.onclose = () => {
           this.db = null;
           this.initPromise = null;
         };
+
+        // A newer Kaya in another tab is upgrading the schema, and waits for
+        // every older connection to close. The next use of the library here
+        // then reports `LibraryVersionError` instead of blocking that tab.
+        this.db.onversionchange = () => this.close();
 
         this.db.onerror = () => {
           console.error('IndexedDB error occurred');
@@ -150,78 +164,6 @@ export class IndexedDBStorage implements LibraryStorage {
     }
     this.initPromise = null;
     this.initError = null;
-  }
-
-  /**
-   * Pick a free name and store the new meta row inside ONE transaction.
-   *
-   * Choosing the name in one transaction and adding the record in another let
-   * two concurrent creates settle on the same name: IndexedDB serializes
-   * readwrite transactions on a store, so doing both in one means the second
-   * create sees the first. Duplicate names are not cosmetic - ZIP export
-   * writes one entry per name, so the duplicates were dropped on the way out.
-   *
-   * When `content.sgf` is set, the matching `contents` row is written on the same
-   * transaction so a crash cannot leave a file meta without text (or the reverse).
-   * When `content.analyses` is non-empty, those model rows are written on
-   * the same transaction too (storage stamps `fileId`). Omit `content` for a folder.
-   */
-  private async addWithUniqueName<T extends LibraryItemMeta>(
-    parentId: LibraryItemId,
-    desiredName: string,
-    build: (uniqueName: string) => T,
-    content?: {
-      sgf?: string;
-      analyses?: readonly AnalysisInput[];
-    }
-  ): Promise<T> {
-    const { sgf, analyses: analysisRows } = content ?? {};
-    const { meta, contents, analyses, transaction } = getLibraryStores(
-      this.requireDb(),
-      'readwrite'
-    );
-    const committed = transactionDone(transaction);
-
-    // ROOT_FOLDER_ID (`''`) is indexed; no special-case scan for root.
-    const siblings = await idbRequest<LibraryItemMeta[]>(meta.index('parentId').getAll(parentId));
-
-    const item = build(makeUniqueName(desiredName, siblings));
-    await idbRequest(meta.add(item));
-    if (sgf !== undefined) {
-      const row: LibraryContent = { id: item.id, sgf };
-      await idbRequest(contents.add(row));
-    }
-    for (const write of analysisRows ?? []) {
-      const record: AnalysisRecord = { ...write, fileId: item.id };
-      await idbRequest(analyses.put(record));
-    }
-    await committed;
-    return item;
-  }
-
-  /**
-   * Read a meta row, transform it and write it back inside ONE transaction.
-   *
-   * Reading through one transaction and writing through another leaves a
-   * window for a concurrent writer: the second write is built on a record
-   * read before the first landed, so it silently reverts it. An autosave
-   * racing a rename did exactly that, restoring the pre-save game content.
-   */
-  private async mutateMeta<T extends LibraryItemMeta>(
-    id: LibraryItemId,
-    transform: (current: LibraryItemMeta) => T
-  ): Promise<T> {
-    const meta = getMetaStore(this.requireDb(), 'readwrite');
-    const committed = transactionDone(meta.transaction);
-    const current = await idbRequest<LibraryItemMeta | null>(meta.get(id));
-    if (!current) {
-      throw new Error('Item not found');
-    }
-    const updated = transform(current);
-    // Same `meta`, so the put rides the transaction the get was issued on.
-    await idbRequest(meta.put(updated));
-    await committed;
-    return updated;
   }
 
   async getItems(parentId: LibraryItemId = ROOT_FOLDER_ID): Promise<LibraryItemMeta[]> {
@@ -289,12 +231,7 @@ export class IndexedDBStorage implements LibraryStorage {
   async putAnalyses(records: readonly AnalysisRecord[]): Promise<void> {
     await this.ensureInitialized();
     if (records.length === 0) return;
-    const store = getAnalysesStore(this.requireDb(), 'readwrite');
-    const committed = transactionDone(store.transaction);
-    for (const row of records) {
-      await idbRequest(store.put(row));
-    }
-    await committed;
+    await putAnalysisRows(this.requireDb(), records);
   }
 
   async deleteAnalysis(fileId: LibraryItemId, modelId: AnalysisModelId): Promise<void> {
@@ -308,16 +245,7 @@ export class IndexedDBStorage implements LibraryStorage {
     await this.ensureInitialized();
     const store = getAnalysesStore(this.requireDb(), 'readwrite');
     const committed = transactionDone(store.transaction);
-    if (modelIds !== undefined) {
-      for (const modelId of modelIds) {
-        await idbRequest(store.delete([fileId, modelId]));
-      }
-    } else {
-      const existing = await idbRequest<AnalysisRecord[]>(store.index('fileId').getAll(fileId));
-      for (const row of existing) {
-        await idbRequest(store.delete([row.fileId, row.modelId]));
-      }
-    }
+    await deleteAnalysisRows(store, fileId, modelIds);
     await committed;
   }
 
@@ -330,7 +258,8 @@ export class IndexedDBStorage implements LibraryStorage {
     const metadata = extractSGFMetadata(content);
     const timestamp = now();
 
-    const file = await this.addWithUniqueName<LibraryFile>(
+    const file = await addWithUniqueName<LibraryFile>(
+      this.requireDb(),
       parentId,
       ensureSGFExtension(sanitizeFilename(name)),
       uniqueName => ({
@@ -361,7 +290,8 @@ export class IndexedDBStorage implements LibraryStorage {
     // Get existing items in the parent folder for uniqueness check
     const timestamp = now();
 
-    const folder = await this.addWithUniqueName<LibraryFolder>(
+    const folder = await addWithUniqueName<LibraryFolder>(
+      this.requireDb(),
       parentId,
       sanitizeFilename(name),
       uniqueName => ({
@@ -393,46 +323,16 @@ export class IndexedDBStorage implements LibraryStorage {
 
     const metadata = extractSGFMetadata(content);
     const size = new Blob([content]).size;
-    const timestamp = now();
 
-    // One transaction for meta + text (+ analyses when provided): an autosave
-    // racing a rename must not revert either side, a crash must not leave
-    // size/metadata pointing at a different sgf than `contents`, and analysis
-    // for this save must not land without the matching game text (or the reverse).
-    const { meta, contents, analyses, transaction } = getLibraryStores(
-      this.requireDb(),
-      'readwrite'
-    );
-    const committed = transactionDone(transaction);
-    const current = await idbRequest<LibraryItemMeta | undefined>(meta.get(id));
-    if (!current || current.type !== 'file') {
-      throw new Error('File not found');
-    }
-
-    const updated: LibraryFile = {
-      ...current,
-      metadata,
-      size,
-      updatedAt: timestamp,
-    };
-    await idbRequest(meta.put(updated));
-    const row: LibraryContent = { id, sgf: content };
-    await idbRequest(contents.put(row));
     // Prefer `analyses` (multi-model progressive KA split) over a single row.
-    const analysisWrites =
-      options.analyses !== undefined
-        ? options.analyses
-        : options.analysis !== undefined
-          ? [options.analysis]
-          : undefined;
-    if (analysisWrites) {
-      for (const write of analysisWrites) {
-        const record: AnalysisRecord = { ...write, fileId: id };
-        await idbRequest(analyses.put(record));
-      }
-    }
-    await committed;
-    return updated;
+    const analyses = options.analyses ?? (options.analysis ? [options.analysis] : []);
+    return replaceFile(
+      this.requireDb(),
+      id,
+      { metadata, size, updatedAt: now() },
+      content,
+      analyses
+    );
   }
 
   async renameItem(options: RenameItemOptions): Promise<LibraryItemMeta> {
@@ -449,7 +349,7 @@ export class IndexedDBStorage implements LibraryStorage {
     const sanitizedName = sanitizeFilename(newName);
     const uniqueName = makeUniqueName(sanitizedName, siblings, itemId);
 
-    return this.mutateMeta(itemId, current => ({
+    return mutateMeta(this.requireDb(), itemId, current => ({
       ...current,
       name: uniqueName,
       updatedAt: now(),
@@ -479,7 +379,7 @@ export class IndexedDBStorage implements LibraryStorage {
     const newSiblings = await this.getItems(newParentId);
     const uniqueName = makeUniqueName(item.name, newSiblings, itemId);
 
-    const updatedItem = await this.mutateMeta(itemId, current => ({
+    const updatedItem = await mutateMeta(this.requireDb(), itemId, current => ({
       ...current,
       name: uniqueName,
       parentId: newParentId,
@@ -514,20 +414,7 @@ export class IndexedDBStorage implements LibraryStorage {
       }
     }
 
-    const { meta, contents, analyses, transaction } = getLibraryStores(
-      this.requireDb(),
-      'readwrite'
-    );
-    const committed = transactionDone(transaction);
-    await idbRequest(meta.delete(id));
-    if (item.type === 'file') {
-      await idbRequest(contents.delete(id));
-      const analysisRows = await idbRequest<AnalysisRecord[]>(analyses.index('fileId').getAll(id));
-      for (const row of analysisRows) {
-        await idbRequest(analyses.delete([row.fileId, row.modelId]));
-      }
-    }
-    await committed;
+    await removeItem(this.requireDb(), item);
 
     // Update parent folder's item count
     if (parentId) {
@@ -581,7 +468,7 @@ export class IndexedDBStorage implements LibraryStorage {
 
     const children = await this.getItems(folderId);
 
-    await this.mutateMeta<LibraryFolder>(folderId, current => ({
+    await mutateMeta<LibraryFolder>(this.requireDb(), folderId, current => ({
       ...(current as LibraryFolder),
       itemCount: children.length,
       updatedAt: now(),

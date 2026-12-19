@@ -5,6 +5,7 @@
  */
 
 import { describe, test, expect, beforeEach } from 'bun:test';
+import { DEFAULT_KOMI } from '@kaya/ai-engine';
 import { GameTree } from '@kaya/gametree';
 import type { GameTreeNode } from '@kaya/gametree';
 import { parse, sgfNodeToGameTreeNode } from '@kaya/sgf';
@@ -55,6 +56,16 @@ describe('library position hashes', () => {
     expect(pass).toBeDefined();
     expect(note?.positionHash).toBe(pass?.positionHash);
     expect(left?.positionHash).not.toBe(right?.positionHash);
+  });
+
+  test('a komi that cannot be read hashes as the open game reads it', async () => {
+    const { tree, komi, positions } = await mapSgfNodePositions('(;SZ[9]KM[abc];B[ee])');
+    expect(komi).toBe(DEFAULT_KOMI);
+    const live = tree as unknown as GameTree<SGFProperty>;
+    for (const { node, positionHash } of positions) {
+      const key = analysisCacheKeyAt(live, node.id, { boardSize: 9 }, DEFAULT_KOMI);
+      expect(positionHash).toBe(await hashLibraryPositionKey(key));
+    }
   });
 
   test('hashing a library tree leaves the open game cache', async () => {

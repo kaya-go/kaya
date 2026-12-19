@@ -62,9 +62,9 @@ them into the live tree/cache, save tears them apart again.
   `gameTree`; extract `KA` into `analysisCache` during load.
 - **After:** `getSgf` → `contents` → parse → `gameTree`. Library
   `loadSGFAsync` uses `extractEmbeddedKa: false`. Then
-  `applyLibraryAnalysisOnOpen` fills `analysisCache`: if the first game in
-  `contents` still embeds `KA`, use that; otherwise hydrate the current
-  model from `analyses` (missing → empty).
+  `applyLibraryAnalysisOnOpen` fills `analysisCache`: from the `KA` the first
+  game in `contents` still embeds, if any, then from the current model's row
+  in `analyses`, if any.
 
 Only the first game of a multi-game collection is opened. Checks and
 rewrites that care about embedded `KA` use `firstGameText` /
@@ -82,17 +82,21 @@ rewrites that care about embedded `KA` use `firstGameText` /
 
 ### Create / import (`createFile`, ZIP import)
 
-Incoming SGF is always split with `extractAnalysisInputsFromSgf`: plain →
-`contents`, embedded `KA` with an explicit `mid` → `analyses`. Unlabeled
-legacy `KA` (no `mid`) is stripped from `contents` but not stored under a
-fake model id — it only reaches `analyses` after open → live cache → save
-stamps the current model. Import does not touch the live `analysisCache`
+Incoming SGF is always split with `extractAnalysisInputsFromSgf`: embedded
+`KA` with an explicit `mid` → `analyses`, the rest of the text → `contents`.
+Unlabeled `KA` (no `mid`) is neither stored under a fake model id nor
+stripped: it stays in `contents`, opens as legacy `KA` does, and reaches
+`analyses` when a save stamps the current model. Stripping it on import was
+tried first and destroyed analysis: every SGF and ZIP written by v0.5.2 and
+earlier is unlabeled, and so is what the editor saves to disk, so a restored
+backup came back without any. Import does not touch the live `analysisCache`
 (another game may be open).
 
 ### Export / download
 
 `getLibraryExportSgf` loads plain `getSgf` + `getAnalyses` and embeds
-analysis back as multi-value `KA` for interchange.
+analysis back as multi-value `KA` for interchange. A `KA` still in the text is
+kept, unless a row is for its model.
 
 ### Duplicate / delete / clear
 
@@ -113,18 +117,20 @@ On model switch (`useSyncAnalysisCacheOnModelChange`):
    the **new** model, hydrate it; otherwise leave the cache empty.
 3. Mark analysis clean so hydrate is not treated as unsaved edits.
 
-In-flight hydrate is keyed by a shared generation (`analysisHydrateGenRef`):
-the hook bumps it on each real model switch; `openFile` / clear / save-as
-bump it when the open file id changes. After the IndexedDB read (and before
-writing the shared cache or `markAnalysisClean`), hydrate bails if the
-generation moved on or `openedContentIdRef` no longer matches the file id
-captured at switch start — so opening B mid-hydrate for A cannot seed B’s
-cache with A’s positions.
+In-flight hydrate is keyed by a shared `AnalysisHydration` (`generation` +
+`pending`). The hook bumps the generation on each model change, and
+`useLibraryOpenGame` each time the open file changes. A hydrate collects its
+results, then checks the generation once more before it writes any, so opening
+B mid-hydrate for A cannot seed B's cache with A's positions. A save replaces
+the model's whole row with the live cache, so it awaits `pending` first: a save
+that overtook the hydrate would store a nearly empty row over a full one. For
+the same reason the file is marked open before its analysis is read, not after.
 
 Switch does **not** flush the previous model’s live cache to IndexedDB —
 only an explicit save writes `analyses`. Open hydrate (section 2) follows
-the same single-model rule. `null` → first real model key is model-library
-ready, not a user switch (do not clear).
+the same single-model rule. The first real model key after `null` is the model
+library becoming ready, or a first download, not a user switch: nothing is
+cleared. A file opened before that point reads its row then.
 
 ## 4. Migration
 
@@ -143,6 +149,24 @@ Upgrade must not `await` non-IDB work (parse, SHA-256 `positionHash`). So
 v2 leaves SGF text as stored — including any embedded `KA` — and does
 **not** build `analyses` rows in the upgrade callback.
 
+### Two versions of Kaya on one library
+
+v2 is the first version bump, so these cases appear with it:
+
+- **An older tab is open.** v0.5.2 and earlier do not close their connection on
+  `versionchange`, so the upgrade is blocked until that tab closes. `openDatabase`
+  reports it (`onBlocked`, shown as `library.openIssue.blocked`) and keeps
+  waiting; the library appears when the tab goes, without a reload. The 10 s
+  timeout stops as soon as an upgrade runs or is blocked.
+- **The next bump.** This version closes its connection on `versionchange`, so
+  it will not block v3. Its next use of the library then fails with
+  `LibraryVersionError` (`library.openIssue.newerVersion`).
+- **Going back.** v0.5.2 cannot open a v2 library: it shows its generic "Failed
+  to open" message and an empty panel. Nothing is lost, the newer version still
+  reads everything. This includes `kayago.app/`, which shares its origin, hence
+  its database, with `kayago.app/next/`: a browser that opened `/next/` needs the
+  next stable release to see its library on `/` again.
+
 ### Progressive KA → `analyses`
 
 No library-wide one-shot migrate (that raced hydrate and could truncate
@@ -150,14 +174,13 @@ collections). Split on normal I/O instead:
 
 | Moment     | Behaviour                                                                                                                                                                                                                                                         |
 | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Open**   | Leftover `KA` in first game → extract unlabeled into live cache. Plain `contents` → hydrate current-model `analyses` row.                                                                                                                                         |
+| **Open**   | Leftover `KA` in first game → extract unlabeled into live cache. Then hydrate the current-model `analyses` row, if any.                                                                                                                                           |
 | **Save**   | Persistence on + model id: write plain `contents` + `analyses`. If `contents` still had `KA`, expand every `mid` bucket into `analyses` (live cache overlays the current model), then plain. Persistence off / no model: keep embedded `KA`, no `analyses` write. |
-| **Import** | Eager split on create (above).                                                                                                                                                                                                                                    |
+| **Import** | Labeled values split on create; unlabeled stay (above).                                                                                                                                                                                                           |
 | **Export** | Re-embed stored `analyses` as `KA` when rows exist.                                                                                                                                                                                                               |
 
-Until a file is saved (or imported under the new code), `contents` may
-still hold legacy `KA`; open prefers that text for the live cache, then
-the next save finishes the split.
+Until a file is saved, `contents` may still hold legacy `KA`; open reads
+that text into the live cache, then the next save finishes the split.
 
 ### Open hydrate must use the loaded tree, not context
 

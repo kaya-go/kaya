@@ -307,6 +307,10 @@
     "exportLibraryAsZip": "Exporter en ZIP",
     "clearLibrary": "Vider la bibliothèque",
     "loading": "Chargement...",
+    "openIssue": {
+      "blocked": "La bibliothèque doit être mise à jour, mais Kaya est ouvert dans un autre onglet ou une autre fenêtre. Fermez-le pour continuer.",
+      "newerVersion": "Cette bibliothèque a été mise à jour par une version plus récente de Kaya. Rechargez la page ou mettez l'application à jour pour l'ouvrir."
+    },
     "emptyLibrary": "Votre bibliothèque est vide",
     "emptyLibraryHint": "Déposez des fichiers SGF ici ou clic droit pour créer un dossier",
     "dropToAdd": "Déposer pour ajouter",

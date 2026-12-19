@@ -20,6 +20,12 @@ export interface DuplicateResult {
   failures: Array<{ name: string; cause: unknown }>;
 }
 
+/**
+ * `blocked`: the schema upgrade waits for another tab, and goes on by itself
+ * once that tab is closed. `newerVersion`: a later Kaya upgraded the library.
+ */
+export type LibraryOpenIssue = 'blocked' | 'newerVersion';
+
 export interface LibraryContextValue {
   /** Whether the library is initialized */
   isInitialized: boolean;
@@ -39,6 +45,8 @@ export interface LibraryContextValue {
   stats: LibraryStats | null;
   /** Error message if any */
   error: string | null;
+  /** Why the library cannot be opened right now; translated where it is shown. */
+  openIssue: LibraryOpenIssue | null;
 
   // Actions
   /** Refresh the library items */

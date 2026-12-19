@@ -48,6 +48,7 @@ export function LibraryPanel({ collapsed = false, onCollapseChange }: LibraryPan
     renameItem,
     stats,
     error,
+    openIssue,
     clearSelection,
     replaceSelection,
     exportZip,
@@ -180,6 +181,7 @@ export function LibraryPanel({ collapsed = false, onCollapseChange }: LibraryPan
 
       {/* Content */}
       <div className="library-content" ref={contentRef} onContextMenu={handleEmptySpaceContextMenu}>
+        {openIssue && <div className="library-error">{t(`library.openIssue.${openIssue}`)}</div>}
         {error && <div className="library-error">{error}</div>}
 
         {isLoading && !isInitialized ? (

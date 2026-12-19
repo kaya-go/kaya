@@ -8,9 +8,10 @@
  * throwaway tree.
  */
 
+import { DEFAULT_KOMI } from '@kaya/ai-engine';
 import { GameTree } from '@kaya/gametree';
 import type { GameTreeNode } from '@kaya/gametree';
-import { parseBoardSize, parseTolerant, sgfNodeToGameTreeNode } from '@kaya/sgf';
+import { extractGameInfo, parseBoardSize, parseTolerant, sgfNodeToGameTreeNode } from '@kaya/sgf';
 import type { SGFNodeData } from '@kaya/sgf';
 import { sha256Base64Url } from '../services/modelStorage';
 import { createInitialAnalysisState, updateAnalysisState } from './aiAnalysis';
@@ -85,7 +86,8 @@ export async function mapSgfNodePositions(sgf: string): Promise<{
   const rootNode = sgfNodeToGameTreeNode<SGFNodeData>(nodes[0]);
   const tree = new GameTree<SGFNodeData>({ root: rootNode });
   const { boardSize, boardHeight } = parseBoardSize(tree.root.data.SZ?.[0]);
-  const komi = tree.root.data.KM?.[0] != null ? parseFloat(tree.root.data.KM[0]) : 7.5;
+  // The komi the open game uses, or a KM it cannot read would hash differently.
+  const komi = extractGameInfo(tree.root).komi ?? DEFAULT_KOMI;
 
   const pending: PendingPosition[] = [];
   walkPositions(tree.root, createInitialAnalysisState(boardSize, boardHeight), 0, komi, pending);

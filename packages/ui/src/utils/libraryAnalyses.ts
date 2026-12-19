@@ -6,7 +6,6 @@ import { ANALYSIS_ENGINE_VERSION, type AnalysisResult } from '@kaya/ai-engine';
 import type {
   AnalysisInput,
   AnalysisModelId,
-  AnalysisRecord,
   LibraryItemId,
   LibraryStorage,
 } from '@kaya/game-library';
@@ -58,41 +57,12 @@ export async function analysisCacheToInput(
 }
 
 /**
- * Load one file+model `record` into `cache` by walking the tree (hash each
- * node's position key and match). Returns how many positions were filled.
- */
-async function hydrateAnalysisCacheFromRecord(
-  tree: GameTree<SGFProperty>,
-  record: AnalysisRecord | null | undefined,
-  cache: Map<string, AnalysisResult>,
-  dimensions: BoardDimensions,
-  komi: number
-): Promise<number> {
-  if (!record) return 0;
-  const hashes = Object.keys(record.results);
-  if (hashes.length === 0) return 0;
-  let count = 0;
-  for (const node of tree.listNodes()) {
-    const key = analysisCacheKeyAt(tree, node.id, dimensions, komi);
-    const row = record.results[await hashLibraryPositionKey(key)];
-    if (!row) continue;
-    const state = reconstructAnalysisState(tree, node.id, dimensions);
-    const analysis = analysisFromKayaData(row, state.nextToPlay);
-    if (!analysis) continue;
-    cache.set(key, analysis);
-    count++;
-  }
-  return count;
-}
-
-/**
  * Fill the live cache from the analyses store for `modelId` only (strict
- * match). Missing row → empty cache. Embedded `KA` open (progressive) takes
- * unlabeled via extract without prefer; save splits mid buckets into
- * `analyses`.
+ * match), walking the tree to match each node's position hash. Missing row →
+ * nothing added. Returns how many positions were filled.
  *
- * `isStale` (optional): after the IndexedDB read, skip writing if the caller
- * has moved on (model switch superseded, or another file opened).
+ * `isStale`: the caller has moved on (model switch superseded, another file
+ * opened). Checked after the last await, so a stale hydrate writes nothing.
  */
 export async function hydrateAnalysisCacheForModel(
   storage: Pick<LibraryStorage, 'getAnalysis'>,
@@ -104,10 +74,21 @@ export async function hydrateAnalysisCacheForModel(
   komi: number,
   isStale?: () => boolean
 ): Promise<number> {
-  const current = await storage.getAnalysis(fileId, modelId);
+  const record = await storage.getAnalysis(fileId, modelId);
+  if (!record || Object.keys(record.results).length === 0) return 0;
   if (isStale?.()) return 0;
-  if (!current || Object.keys(current.results).length === 0) return 0;
-  return hydrateAnalysisCacheFromRecord(tree, current, cache, dimensions, komi);
+
+  const found = new Map<string, AnalysisResult>();
+  for (const node of tree.listNodes()) {
+    const key = analysisCacheKeyAt(tree, node.id, dimensions, komi);
+    const row = record.results[await hashLibraryPositionKey(key)];
+    if (!row) continue;
+    const state = reconstructAnalysisState(tree, node.id, dimensions);
+    found.set(key, analysisFromKayaData(row, state.nextToPlay));
+  }
+  if (isStale?.()) return 0;
+  for (const [key, analysis] of found) cache.set(key, analysis);
+  return found.size;
 }
 
 /** Copy every analysis row from one file id onto another. */

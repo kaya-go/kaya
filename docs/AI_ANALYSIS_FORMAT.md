@@ -10,8 +10,9 @@ Kaya stores AI analysis data in SGF files using a custom property `KA` (Kaya Ana
   (`name.quant.onnx`). Legacy files may omit `mid`.
 - **Location**: The property is attached to the node for which the analysis was performed.
 
-In the library IndexedDB, analysis lives in the `analyses` store (not in
-`contents`). Download / ZIP export always re-embed any stored rows as `KA`
+In the library IndexedDB, analysis lives in the `analyses` store, one row per
+file and model. A value without `mid` has no row to go to: it stays in
+`contents` until the game is saved, which stores it under the current model. Download / ZIP export always re-embed any stored rows as `KA`
 via the UI facade `getLibraryExportSgf` (`getSgf` + `getAnalyses` + embed).
 `saveAnalysisToSgf` gates writes into `analyses`, not export.
 

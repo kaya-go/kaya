@@ -7,10 +7,12 @@
  *
  * Open policy (progressive KA migration, live cache = one model):
  * - `contents` still has `KA` → extract unlabeled (no mid) via
- *   `extractAnalysisFromTree` without prefer. Do not read store. Save splits
- *   every mid bucket into `analyses` and overlays the live cache.
- * - plain `contents` → hydrate only a strict current-model row from
- *   `analyses`; missing row → empty cache.
+ *   `extractAnalysisFromTree` without prefer. Save splits every mid bucket
+ *   into `analyses` and overlays the live cache.
+ * - then hydrate the strict current-model row from `analyses`, if any.
+ *
+ * A save replaces the current model's row with what the live cache holds, so
+ * it waits for the hydrate that is filling that cache (`AnalysisHydration`).
  */
 
 import { useCallback } from 'react';
@@ -32,6 +34,16 @@ import {
 import { extractAnalysesFromSgf } from '../utils/librarySgfAnalyses';
 import { extractAnalysisFromTree, stripKaFromNode } from '../utils/sgfAnalysis';
 import type { SGFProperty } from '../types/game';
+
+/**
+ * The hydrate filling the live cache from the library, at most one at a time.
+ * Bumping `generation` cancels the one in flight; `pending` settles, and never
+ * rejects, once the cache holds what the store had.
+ */
+export interface AnalysisHydration {
+  generation: number;
+  pending: Promise<void>;
+}
 
 function useCurrentAnalysisModelId(): string | null {
   return useGameTreeSelector(ctx => {
@@ -102,34 +114,38 @@ export function usePersistLibraryGame() {
  */
 export function useApplyLibraryAnalysisOnOpen() {
   const modelId = useCurrentAnalysisModelId();
-  const { analysisCache, updateAnalysisCacheSize, aiSettings, markAnalysisClean } =
-    useGameTreeSelector(ctx => ({
-      analysisCache: ctx.analysisCache,
-      updateAnalysisCacheSize: ctx.updateAnalysisCacheSize,
-      aiSettings: ctx.aiSettings,
-      markAnalysisClean: ctx.markAnalysisClean,
-    }));
+  const { analysisCache, aiSettings, markAnalysisClean } = useGameTreeSelector(ctx => ({
+    analysisCache: ctx.analysisCache,
+    aiSettings: ctx.aiSettings,
+    markAnalysisClean: ctx.markAnalysisClean,
+  }));
 
   return useCallback(
-    async (fileId: LibraryItemId, fromKa: boolean, tree: GameTree<SGFProperty>) => {
+    async (
+      fileId: LibraryItemId,
+      fromKa: boolean,
+      tree: GameTree<SGFProperty>,
+      isStale: () => boolean
+    ) => {
       if (!aiSettings.saveAnalysisToSgf) {
         return;
       }
 
-      const gameInfo = extractGameInfoFromSGF(tree.root);
-      const komi = gameInfo.komi ?? DEFAULT_KOMI;
+      // The game is already in the editor: analysis that cannot be read leaves
+      // it open without, as a plain load does.
+      try {
+        const gameInfo = extractGameInfoFromSGF(tree.root);
+        const komi = gameInfo.komi ?? DEFAULT_KOMI;
 
-      if (fromKa) {
-        // Progressive KA migration: contents still has KA (no mid). Omit
-        // prefer so extract takes unlabeled; mid must match if prefer were set.
-        analysisCache.current.clear();
-        const n = extractAnalysisFromTree(tree, analysisCache.current, gameInfo, komi);
-        if (n > 0) {
-          console.log(`[Library] Loaded ${n} analysed positions from embedded KA`);
-          updateAnalysisCacheSize();
+        if (fromKa) {
+          // Progressive KA migration: contents still has KA (no mid). Omit
+          // prefer so extract takes unlabeled; mid must match if prefer were set.
+          const n = extractAnalysisFromTree(tree, analysisCache.current, gameInfo, komi);
+          if (n > 0) console.log(`[Library] Loaded ${n} analysed positions from embedded KA`);
         }
-      } else if (modelId) {
-        try {
+        // Also after KA: an import moves labeled values to the store and leaves
+        // unlabeled ones in the text, and a save replaces the whole row.
+        if (modelId) {
           const n = await hydrateAnalysisCacheForModel(
             getLibraryStorage(),
             fileId,
@@ -137,27 +153,20 @@ export function useApplyLibraryAnalysisOnOpen() {
             tree,
             analysisCache.current,
             gameInfo,
-            komi
+            komi,
+            isStale
           );
-          if (n > 0) {
-            console.log(`[Library] Hydrated ${n} analysed positions for model ${modelId}`);
-            updateAnalysisCacheSize();
-          }
-        } catch (err) {
-          console.warn('[Library] Failed to hydrate analyses:', err);
+          if (n > 0) console.log(`[Library] Hydrated ${n} analysed positions for model ${modelId}`);
         }
+      } catch (err) {
+        console.warn('[Library] Failed to load analysis:', err);
       }
+      if (isStale()) return;
 
       // Analysis baseline only — loadSGFAsync already marked the tree clean.
       markAnalysisClean();
     },
-    [
-      aiSettings.saveAnalysisToSgf,
-      analysisCache,
-      markAnalysisClean,
-      modelId,
-      updateAnalysisCacheSize,
-    ]
+    [aiSettings.saveAnalysisToSgf, analysisCache, markAnalysisClean, modelId]
   );
 }
 
