@@ -129,7 +129,7 @@ export function useGameTreeState() {
   // the file must be keyed on the positions the board will show.
   const loadSGFAsync = useCallback(
     (sgfContent: string, onParsed?: (tree: GameTree<SGFProperty>) => void) =>
-      new Promise<void>((resolve, reject) => {
+      new Promise<GameTree<SGFProperty>>((resolve, reject) => {
         setIsLoadingSGF(true);
         setLoadingMessage('loading.parsingSgf');
 
@@ -161,7 +161,9 @@ export function useGameTreeState() {
 
             setGameId(`game-${Date.now()}`);
             setLoadingMessage('loading.done');
-            resolve();
+            // Return the tree so callers (library open) can use it before React
+            // commits the provider re-render — context still holds the previous game.
+            resolve(newTree);
           } catch (error) {
             reject(error);
           } finally {

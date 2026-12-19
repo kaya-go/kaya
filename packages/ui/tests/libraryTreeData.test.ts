@@ -2,7 +2,7 @@ import { describe, test, expect } from 'bun:test';
 import type { LibraryFolder, LibraryFile } from '@kaya/game-library';
 import { buildLibraryTree } from '../src/components/library/libraryTreeData';
 
-const folder = (id: string, name: string, parentId: string | null): LibraryFolder => ({
+const folder = (id: string, name: string, parentId: string): LibraryFolder => ({
   id,
   name,
   type: 'folder',
@@ -12,14 +12,13 @@ const folder = (id: string, name: string, parentId: string | null): LibraryFolde
   itemCount: 0,
 });
 
-const file = (id: string, name: string, parentId: string | null): LibraryFile => ({
+const file = (id: string, name: string, parentId: string): LibraryFile => ({
   id,
   name,
   type: 'file',
   parentId,
   createdAt: 0,
   updatedAt: 0,
-  content: '',
   metadata: {},
   size: 0,
 });
@@ -27,9 +26,9 @@ const file = (id: string, name: string, parentId: string | null): LibraryFile =>
 describe('buildLibraryTree', () => {
   test('sorts folders first by name and nests by parentId', () => {
     const tree = buildLibraryTree([
-      file('b', 'b.sgf', null),
+      file('b', 'b.sgf', ''),
       file('nested', 'a.sgf', 'folder'),
-      folder('folder', 'folder', null),
+      folder('folder', 'folder', ''),
       file('orphan', 'z.sgf', 'missing'),
     ]);
     expect(tree.map(node => node.id)).toEqual(['folder', 'b', 'orphan']);

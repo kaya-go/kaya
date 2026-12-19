@@ -42,7 +42,7 @@ describe('expandId / collapseId', () => {
 describe('ancestorIds', () => {
   test('walks parents nearest-first and stops on a cycle', () => {
     const items = [
-      { id: 'top', parentId: null },
+      { id: 'top', parentId: '' },
       { id: 'mid', parentId: 'top' },
       { id: 'file', parentId: 'mid' },
       { id: 'loop-a', parentId: 'loop-b' },

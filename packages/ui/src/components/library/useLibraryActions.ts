@@ -16,7 +16,7 @@ import { useTranslation } from 'react-i18next';
 import { useLibrary } from '../../contexts/LibraryContext';
 import { buildSGF } from '@kaya/board-recognition';
 import { decodeSgf } from '@kaya/sgf';
-import type { LibraryItem, LibraryItemId } from '@kaya/game-library';
+import { ROOT_FOLDER_ID, type LibraryItemMeta, type LibraryItemId } from '@kaya/game-library';
 import { contextMenuSelection } from '../../utils/librarySelection';
 import type { TreeNode } from './LibraryTreeNode';
 import type { ConfirmDialogState } from './LibraryDialogs';
@@ -33,7 +33,7 @@ const IMAGE_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp', '.bmp'];
 export interface ContextMenuState {
   x: number;
   y: number;
-  item: LibraryItem | null;
+  item: LibraryItemMeta | null;
 }
 
 export function useLibraryActions(treeRef: RefObject<TreeApi<TreeNode> | null>) {
@@ -64,7 +64,7 @@ export function useLibraryActions(treeRef: RefObject<TreeApi<TreeNode> | null>) 
   const [recognitionFile, setRecognitionFile] = useState<File | null>(null);
   const [showNewFolderDialog, setShowNewFolderDialog] = useState(false);
   const [newFolderName, setNewFolderName] = useState('');
-  const [newFolderParent, setNewFolderParent] = useState<LibraryItemId | null>(null);
+  const [newFolderParent, setNewFolderParent] = useState<LibraryItemId>(ROOT_FOLDER_ID);
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -72,7 +72,7 @@ export function useLibraryActions(treeRef: RefObject<TreeApi<TreeNode> | null>) 
 
   // Shared .sgf / .zip / image import used by drop and the file picker.
   const importLibraryFiles = useCallback(
-    async (files: File[], parentId: string | null) => {
+    async (files: File[], parentId: LibraryItemId) => {
       // The recognition dialog takes one photo. It opens once the other files
       // are stored, so a photo in a multi-file import does not drop the rest.
       let photo: File | null = null;
@@ -138,7 +138,7 @@ export function useLibraryActions(treeRef: RefObject<TreeApi<TreeNode> | null>) 
       // An external file drop fires no click or dragstart in the page
       setContextMenu(null);
 
-      let targetFolderId: string | null = null;
+      let targetFolderId: LibraryItemId = ROOT_FOLDER_ID;
       if (selectedId) {
         const selectedItem = items.find(i => i.id === selectedId);
         if (selectedItem) {
@@ -169,7 +169,7 @@ export function useLibraryActions(treeRef: RefObject<TreeApi<TreeNode> | null>) 
   );
 
   const handleContextMenu = useCallback(
-    (e: MouseEvent, item: LibraryItem) => {
+    (e: MouseEvent, item: LibraryItemMeta) => {
       e.preventDefault();
       e.stopPropagation();
       // The menu describes the selection. A row outside it becomes the selection;
@@ -196,7 +196,7 @@ export function useLibraryActions(treeRef: RefObject<TreeApi<TreeNode> | null>) 
       const files = e.target.files;
       if (!files) return;
 
-      await importLibraryFiles(Array.from(files), null);
+      await importLibraryFiles(Array.from(files), ROOT_FOLDER_ID);
       e.target.value = '';
     },
     [importLibraryFiles]
@@ -208,7 +208,7 @@ export function useLibraryActions(treeRef: RefObject<TreeApi<TreeNode> | null>) 
       try {
         const sgf = buildSGF(boardSize, stones);
         const filename = `scan-${boardSize}x${boardSize}.sgf`;
-        await createFile(filename, sgf, null);
+        await createFile(filename, sgf, ROOT_FOLDER_ID);
       } catch {
         // Ignore
       }
@@ -217,13 +217,16 @@ export function useLibraryActions(treeRef: RefObject<TreeApi<TreeNode> | null>) 
   );
 
   const handleNewFolder = useCallback(
-    (parentIdOverride?: string | null) => {
-      let parentId: string | null = null;
+    (parentIdOverride?: LibraryItemId) => {
+      let parentId: LibraryItemId = ROOT_FOLDER_ID;
       if (parentIdOverride !== undefined) {
         parentId = parentIdOverride;
       } else {
         const selectedItem = selectedId ? items.find(i => i.id === selectedId) : null;
-        parentId = selectedItem?.type === 'folder' ? selectedId : selectedItem?.parentId || null;
+        parentId =
+          selectedItem?.type === 'folder'
+            ? selectedId!
+            : (selectedItem?.parentId ?? ROOT_FOLDER_ID);
       }
       setNewFolderParent(parentId);
       setNewFolderName(t('library.newFolder'));
@@ -239,13 +242,13 @@ export function useLibraryActions(treeRef: RefObject<TreeApi<TreeNode> | null>) 
     }
     setShowNewFolderDialog(false);
     setNewFolderName('');
-    setNewFolderParent(null);
+    setNewFolderParent(ROOT_FOLDER_ID);
   }, [newFolderName, newFolderParent, createFolder]);
 
   // node.edit() sets the tree's editing id. canDrag is false while that is set,
   // so a drag inside the rename field selects text instead of moving the row.
   const startRename = useCallback(
-    (item: LibraryItem) => {
+    (item: LibraryItemMeta) => {
       setContextMenu(null);
       void treeRef.current?.edit(item.id);
     },
@@ -253,7 +256,7 @@ export function useLibraryActions(treeRef: RefObject<TreeApi<TreeNode> | null>) 
   );
 
   const handleDelete = useCallback(
-    (item: LibraryItem) => {
+    (item: LibraryItemMeta) => {
       const title = item.type === 'folder' ? t('library.deleteFolder') : t('library.deleteFile');
       const message =
         item.type === 'folder'
@@ -314,7 +317,7 @@ export function useLibraryActions(treeRef: RefObject<TreeApi<TreeNode> | null>) 
   }, [items.length, clearLibrary, t]);
 
   const handleOpen = useCallback(
-    (item: LibraryItem) => {
+    (item: LibraryItemMeta) => {
       if (item.type === 'file') {
         openFile(item.id);
       } else {
@@ -327,7 +330,9 @@ export function useLibraryActions(treeRef: RefObject<TreeApi<TreeNode> | null>) 
 
   const handleTreeMove = useCallback(
     async (args: { dragIds: string[]; parentId: string | null; index: number }) => {
-      const { dragIds, parentId } = args;
+      const { dragIds } = args;
+      // react-arborist reports null for a drop on the tree root; map that to ROOT_FOLDER_ID.
+      const parentId = args.parentId ?? ROOT_FOLDER_ID;
       // Dropping among its own siblings changes nothing: the tree sorts by type, then name
       const ids = dragIds.filter(id => items.find(i => i.id === id)?.parentId !== parentId);
       if (ids.length === 0) return;

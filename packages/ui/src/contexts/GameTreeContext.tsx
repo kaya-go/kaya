@@ -255,22 +255,23 @@ export const GameTreeProvider: React.FC<{
     usePatternMatching({ gameTree: gameTree!, currentNodeId, currentNode, gameInfo });
 
   // 9. SGF operations with analysis integration + dirty state
-  const { saveSGF, loadSGFAsync, createNewGame, isDirty, setIsDirty } = useGameTreeSGFOperations({
-    gameTree,
-    rootId,
-    gameInfo,
-    aiSettings,
-    analysisCache,
-    analysisCacheSize,
-    updateAnalysisCacheSize,
-    coreSaveSGF,
-    coreLoadSGFAsync,
-    coreCreateNewGame,
-    isTreeDirty,
-    markTreeClean,
-    clearHistory,
-    isInitialized,
-  });
+  const { saveSGF, loadSGFAsync, createNewGame, isDirty, setIsDirty, markAnalysisClean } =
+    useGameTreeSGFOperations({
+      gameTree,
+      rootId,
+      gameInfo,
+      aiSettings,
+      analysisCache,
+      analysisCacheSize,
+      updateAnalysisCacheSize,
+      coreSaveSGF,
+      coreLoadSGFAsync,
+      coreCreateNewGame,
+      isTreeDirty,
+      markTreeClean,
+      clearHistory,
+      isInitialized,
+    });
 
   // 10. Auto Save
   const { lastSaveTime, triggerAutoSave } = useAutoSave({
@@ -409,6 +410,7 @@ export const GameTreeProvider: React.FC<{
       setFilename,
       isDirty,
       setIsDirty,
+      markAnalysisClean,
       // Backward-compatibility aliases
       gameId,
       setFileName: setFilename,
@@ -467,7 +469,7 @@ export const GameTreeProvider: React.FC<{
       copiedBranch, scoreMode, scoreData, deadStones, toggleDeadStone, autoScore, resetScore,
       isEstimating, estimationMode, toggleEstimationMode,
       analysisMode, analysisResult, isAnalyzing, winRate, scoreLead, bestMove, engineState,
-      filename, isDirty, moveName, moveUrl, patternMatchingEnabled, setPatternMatchingEnabled,
+      filename, isDirty, markAnalysisClean, moveName, moveUrl, patternMatchingEnabled, setPatternMatchingEnabled,
       lastSaveTime, triggerAutoSave, undo, redo, canUndo, canRedo, undoRedo.setUnsavedCommentSource, deleteOtherBranches,
       // SGF loading progress: without these the loading overlay never updated, and the
       // "skip the cache clear right after a load" guard in AIAnalysisContext never fired,

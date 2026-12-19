@@ -1,8 +1,9 @@
 import { useCallback } from 'react';
-import type { LibraryItem, LibraryItemId, ImportResult } from '@kaya/game-library';
+import type { LibraryItemMeta, LibraryItemId, ImportResult } from '@kaya/game-library';
 import { getLibraryStorage } from '@kaya/game-library';
 import type { DuplicateResult } from './library-types';
 import { duplicateLibraryItems } from '../utils/libraryDuplicate';
+import { extractAnalysisInputsFromSgf, getLibraryExportSgf } from '../utils/librarySgfAnalyses';
 
 interface UseLibraryFileOpsParams {
   refresh: () => Promise<void>;
@@ -13,7 +14,14 @@ export function useLibraryFileOps({ refresh, setError }: UseLibraryFileOpsParams
   const importZip = useCallback(
     async (data: ArrayBuffer) => {
       const storage = getLibraryStorage();
-      const result = await storage.importZip(data);
+      // Always extract KA into analyses — same as main importing SGF as-is
+      // (saveAnalysisToSgf gates writes/hydrate, not import).
+      const result = await storage.importZip(data, {
+        prepareSgf: async sgf => {
+          const { plain, analyses } = await extractAnalysisInputsFromSgf(sgf);
+          return { content: plain, analyses };
+        },
+      });
       await refresh();
       return result;
     },
@@ -22,7 +30,11 @@ export function useLibraryFileOps({ refresh, setError }: UseLibraryFileOpsParams
 
   const exportZip = useCallback(async () => {
     const storage = getLibraryStorage();
-    const result = await storage.exportZip();
+    // Always embed persisted analyses — same as main dumping stored content
+    // (saveAnalysisToSgf gates writes, not download/export).
+    const result = await storage.exportZip({
+      readSgf: id => getLibraryExportSgf(storage, id),
+    });
     if (result.success && result.data) {
       const url = URL.createObjectURL(result.data);
       const a = document.createElement('a');
@@ -42,7 +54,10 @@ export function useLibraryFileOps({ refresh, setError }: UseLibraryFileOpsParams
     const item = await storage.getItem(id);
     if (!item || item.type !== 'file') return;
 
-    const blob = new Blob([item.content], { type: 'application/x-go-sgf' });
+    const sgf = await getLibraryExportSgf(storage, id);
+    if (sgf == null) return;
+
+    const blob = new Blob([sgf], { type: 'application/x-go-sgf' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -68,14 +83,15 @@ export function useLibraryFileOps({ refresh, setError }: UseLibraryFileOpsParams
 
         const pathMap = new Map<LibraryItemId, string>();
 
-        const isDescendantOf = (item: LibraryItem, ancestorId: LibraryItemId): boolean => {
+        const isDescendantOf = (item: LibraryItemMeta, ancestorId: LibraryItemId): boolean => {
           if (item.parentId === ancestorId) return true;
-          if (item.parentId === null) return false;
+          // Empty string (ROOT_FOLDER_ID) is falsy; stop at the library root.
+          if (!item.parentId) return false;
           const parent = allItems.find(i => i.id === item.parentId);
           return parent ? isDescendantOf(parent, ancestorId) : false;
         };
 
-        const buildRelativePath = (item: LibraryItem): string => {
+        const buildRelativePath = (item: LibraryItemMeta): string => {
           if (pathMap.has(item.id)) {
             return pathMap.get(item.id)!;
           }
@@ -98,7 +114,9 @@ export function useLibraryFileOps({ refresh, setError }: UseLibraryFileOpsParams
             const filename = item.name.toLowerCase().endsWith('.sgf')
               ? fullPath
               : `${fullPath}.sgf`;
-            zip.file(filename, item.content);
+            const sgf = await getLibraryExportSgf(storage, item.id);
+            if (sgf == null) continue;
+            zip.file(filename, sgf);
           }
         }
 
@@ -140,15 +158,15 @@ export function useLibraryFileOps({ refresh, setError }: UseLibraryFileOpsParams
         const storage = getLibraryStorage();
         const JSZip = (await import('jszip')).default;
         const zip = new JSZip();
-
         const allItems = await storage.getAllItems();
-        const itemMap = new Map(allItems.map(item => [item.id, item]));
+        const itemMap = new Map(allItems.map(i => [i.id, i]));
 
         const isDescendantOf = (itemId: LibraryItemId, ancestorId: LibraryItemId): boolean => {
           const item = itemMap.get(itemId);
           if (!item) return false;
           if (item.parentId === ancestorId) return true;
-          if (item.parentId === null) return false;
+          // Empty string (ROOT_FOLDER_ID) is falsy; stop at the library root.
+          if (!item.parentId) return false;
           return isDescendantOf(item.parentId, ancestorId);
         };
 
@@ -156,15 +174,17 @@ export function useLibraryFileOps({ refresh, setError }: UseLibraryFileOpsParams
           return !ids.some(otherId => otherId !== id && isDescendantOf(id, otherId));
         });
 
-        const addFolderToZip = (folderId: LibraryItemId, basePath: string) => {
+        const addFolderToZip = async (folderId: LibraryItemId, basePath: string) => {
           const children = allItems.filter(item => item.parentId === folderId);
           for (const child of children) {
             const path = basePath + '/' + child.name;
             if (child.type === 'file') {
               const filename = child.name.toLowerCase().endsWith('.sgf') ? path : `${path}.sgf`;
-              zip.file(filename, child.content);
+              const sgf = await getLibraryExportSgf(storage, child.id);
+              if (sgf == null) continue;
+              zip.file(filename, sgf);
             } else {
-              addFolderToZip(child.id, path);
+              await addFolderToZip(child.id, path);
             }
           }
         };
@@ -177,9 +197,11 @@ export function useLibraryFileOps({ refresh, setError }: UseLibraryFileOpsParams
             const filename = item.name.toLowerCase().endsWith('.sgf')
               ? item.name
               : `${item.name}.sgf`;
-            zip.file(filename, item.content);
+            const sgf = await getLibraryExportSgf(storage, item.id);
+            if (sgf == null) continue;
+            zip.file(filename, sgf);
           } else {
-            addFolderToZip(item.id, item.name);
+            await addFolderToZip(item.id, item.name);
           }
         }
 
@@ -202,10 +224,7 @@ export function useLibraryFileOps({ refresh, setError }: UseLibraryFileOpsParams
   );
 
   const duplicateItems = useCallback(
-    async (
-      ids: LibraryItemId[],
-      destinationParentId?: LibraryItemId | null
-    ): Promise<DuplicateResult> => {
+    async (ids: LibraryItemId[], destinationParentId?: LibraryItemId): Promise<DuplicateResult> => {
       const result = await duplicateLibraryItems(getLibraryStorage(), ids, destinationParentId);
       await refresh();
       return result;

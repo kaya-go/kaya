@@ -4,35 +4,46 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { LibraryItem, LibraryStats } from '@kaya/game-library';
+import type { LibraryItemMeta, LibraryStats } from '@kaya/game-library';
 import {
   computeLibraryStats,
   getLibraryStorage,
   initializeLibraryStorage,
+  LibraryVersionError,
 } from '@kaya/game-library';
+import type { LibraryOpenIssue } from './library-types';
 
 export function useLibraryItems() {
   const [isInitialized, setIsInitialized] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
-  const [items, setItems] = useState<LibraryItem[]>([]);
+  const [items, setItems] = useState<LibraryItemMeta[]>([]);
   const [stats, setStats] = useState<LibraryStats | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // Initialize storage
+  const [openIssue, setOpenIssue] = useState<LibraryOpenIssue | null>(null);
+
+  const reportFailure = useCallback((err: unknown, fallback: string) => {
+    if (err instanceof LibraryVersionError) setOpenIssue('newerVersion');
+    else setError(err instanceof Error ? err.message : fallback);
+  }, []);
+
+  // Initialize storage. Legacy KA in `contents` migrates on save.
   useEffect(() => {
     const init = async () => {
       try {
-        await initializeLibraryStorage();
+        await initializeLibraryStorage({ onBlocked: () => setOpenIssue('blocked') });
         setIsInitialized(true);
+        setOpenIssue(null);
         setError(null);
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Failed to initialize library');
+        setOpenIssue(null);
+        reportFailure(err, 'Failed to initialize library');
       } finally {
         setIsLoading(false);
       }
     };
-    init();
-  }, []);
+    void init();
+  }, [reportFailure]);
 
   const latestRefresh = useRef(0);
 
@@ -54,11 +65,11 @@ export function useLibraryItems() {
       setError(null);
     } catch (err) {
       if (id !== latestRefresh.current) return;
-      setError(err instanceof Error ? err.message : 'Failed to load library');
+      reportFailure(err, 'Failed to load library');
     } finally {
       if (id === latestRefresh.current) setIsLoading(false);
     }
-  }, []);
+  }, [reportFailure]);
 
   useEffect(() => {
     if (isInitialized) {
@@ -68,10 +79,20 @@ export function useLibraryItems() {
 
   // Apply an edit before storage returns. Bump the refresh token first, so a
   // read that started earlier cannot write the old list back over this one.
-  const patchItems = useCallback((patch: (items: LibraryItem[]) => LibraryItem[]) => {
+  const patchItems = useCallback((patch: (items: LibraryItemMeta[]) => LibraryItemMeta[]) => {
     latestRefresh.current += 1;
     setItems(prev => patch(prev));
   }, []);
 
-  return { isInitialized, isLoading, items, stats, error, setError, refresh, patchItems };
+  return {
+    isInitialized,
+    isLoading,
+    items,
+    stats,
+    error,
+    openIssue,
+    setError,
+    refresh,
+    patchItems,
+  };
 }

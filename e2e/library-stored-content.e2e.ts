@@ -22,7 +22,8 @@ const NOT_A_GAME = 'Notes from the club evening';
 interface Planted {
   id: string;
   name: string;
-  parentId?: string | null;
+  /** When omitted, the item is placed in the library root (`''`). */
+  parentId?: string;
   content?: string; // a folder when absent
 }
 
@@ -38,23 +39,29 @@ async function plant(page: Page, items: Planted[]) {
   await page.evaluate(
     planted =>
       new Promise<void>((resolve, reject) => {
-        const open = indexedDB.open('kaya-library', 1);
+        const open = indexedDB.open('kaya-library', 2);
         open.onerror = () => reject(open.error);
         open.onsuccess = () => {
           const db = open.result;
-          const tx = db.transaction('items', 'readwrite');
+          const tx = db.transaction(['meta', 'contents'], 'readwrite');
           const at = Date.now();
-          for (const { id, name, parentId = null, content } of planted) {
+          for (const { id, name, parentId = '', content } of planted) {
             const base = { id, name, parentId, createdAt: at, updatedAt: at };
-            tx.objectStore('items').put(
-              content === undefined
-                ? {
-                    ...base,
-                    type: 'folder',
-                    itemCount: planted.filter(i => i.parentId === id).length,
-                  }
-                : { ...base, type: 'file', content, metadata: {}, size: content.length }
-            );
+            if (content === undefined) {
+              tx.objectStore('meta').put({
+                ...base,
+                type: 'folder',
+                itemCount: planted.filter(i => i.parentId === id).length,
+              });
+            } else {
+              tx.objectStore('meta').put({
+                ...base,
+                type: 'file',
+                metadata: {},
+                size: content.length,
+              });
+              tx.objectStore('contents').put({ id, sgf: content });
+            }
           }
           tx.oncomplete = () => {
             db.close();
@@ -68,20 +75,33 @@ async function plant(page: Page, items: Planted[]) {
   await page.reload();
 }
 
-/** Every record of the library database. */
+/** Every library item, with file SGF joined from the `contents` store. */
 function storedItems(page: Page) {
   return page.evaluate(
     () =>
       new Promise<Array<Planted & { type: string }>>((resolve, reject) => {
-        const open = indexedDB.open('kaya-library', 1);
+        const open = indexedDB.open('kaya-library', 2);
         open.onerror = () => reject(open.error);
         open.onsuccess = () => {
-          const request = open.result.transaction('items').objectStore('items').getAll();
-          request.onsuccess = () => {
-            open.result.close();
-            resolve(request.result);
+          const db = open.result;
+          const tx = db.transaction(['meta', 'contents'], 'readonly');
+          const metasReq = tx.objectStore('meta').getAll();
+          const contentsReq = tx.objectStore('contents').getAll();
+          tx.oncomplete = () => {
+            const byId = new Map(
+              (contentsReq.result as Array<{ id: string; sgf: string }>).map(row => [
+                row.id,
+                row.sgf,
+              ])
+            );
+            db.close();
+            resolve(
+              (metasReq.result as Array<Planted & { type: string }>).map(item =>
+                item.type === 'file' ? { ...item, content: byId.get(item.id) } : item
+              )
+            );
           };
-          request.onerror = () => reject(request.error);
+          tx.onerror = () => reject(tx.error);
         };
       })
   );
@@ -135,9 +155,9 @@ test.describe('Library content stored by an earlier version', () => {
     await expect(row(page, 'Old games (copy)')).toBeVisible();
 
     const items = await storedItems(page);
-    const inside = (name: string, parent: string | null) =>
+    const inside = (name: string, parent: string) =>
       items.filter(item => item.parentId === parent && item.name === name);
-    const [copy] = inside('Old games (copy)', null);
+    const [copy] = inside('Old games (copy)', '');
     const copied = items.filter(item => item.parentId === copy.id);
     expect(Object.fromEntries(copied.map(item => [item.name, item.content ?? 'folder']))).toEqual({
       'cut.sgf': CUT,
@@ -166,6 +186,69 @@ test.describe('Library content stored by an earlier version', () => {
       /Part of cut\.sgf cannot be read/
     );
     await expect(page.locator('.toast.toast-error')).toHaveCount(0);
+  });
+});
+
+test.describe('A library or a file from v0.5.2', () => {
+  // v0.5.2 wrote the analysis without naming its model, and so does the editor
+  // when it saves to disk.
+  const analysis = JSON.stringify({ w: 0.7, s: 2, v: 50, m: [], e: 2 }).replace(/\]/g, '\\]');
+  const ANALYSED = `(;GM[1]FF[4]SZ[19]KA[${analysis}];B[pd]KA[${analysis}];W[dp]KA[${analysis}])`;
+
+  // The chart line through the three positions. Flat, so never "visible".
+  const THREE_POINTS = /^M [^L]+L [^L]+L [^L]+$/;
+
+  test('an imported SGF keeps the analysis saved in it', async ({ page }) => {
+    await page.goto('/');
+    await page.locator('.library-panel input[type="file"]').setInputFiles({
+      name: 'analysed.sgf',
+      mimeType: 'application/x-go-sgf',
+      buffer: Buffer.from(ANALYSED),
+    });
+    await row(page, 'analysed.sgf').dblclick();
+    await expect(page.locator('.header-filename').first()).toContainText('analysed.sgf');
+    await expect(page.locator('.winrate-line')).toHaveAttribute('d', THREE_POINTS);
+  });
+
+  test('is upgraded once the tab that still has it open is closed', async ({ page, context }) => {
+    // A page of the same origin holding the v1 database, as a v0.5.2 tab does:
+    // it does not let go when asked to.
+    const older = await context.newPage();
+    await older.route('**/older-tab', route =>
+      route.fulfill({ contentType: 'text/html', body: '<title>older</title>' })
+    );
+    await older.goto('/older-tab');
+    await older.evaluate(
+      content =>
+        new Promise<void>((resolve, reject) => {
+          const open = indexedDB.open('kaya-library', 1);
+          open.onupgradeneeded = () => {
+            open.result.createObjectStore('items', { keyPath: 'id' }).put({
+              id: 'old',
+              name: 'old.sgf',
+              type: 'file',
+              parentId: null,
+              createdAt: 1,
+              updatedAt: 1,
+              content,
+              metadata: {},
+              size: content.length,
+            });
+          };
+          open.onerror = () => reject(open.error);
+          open.onsuccess = () => resolve();
+        }),
+      ANALYSED
+    );
+
+    await page.goto('/');
+    await expect(page.locator('.library-error')).toContainText('open in another tab or window');
+    await older.close();
+
+    await expect(row(page, 'old.sgf')).toBeVisible();
+    await expect(page.locator('.library-error')).toHaveCount(0);
+    await row(page, 'old.sgf').dblclick();
+    await expect(page.locator('.winrate-line')).toHaveAttribute('d', THREE_POINTS);
   });
 });
 

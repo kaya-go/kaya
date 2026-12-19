@@ -307,6 +307,10 @@
     "exportLibraryAsZip": "라이브러리를 ZIP으로 내보내기",
     "clearLibrary": "라이브러리 비우기",
     "loading": "불러오는 중...",
+    "openIssue": {
+      "blocked": "라이브러리를 업데이트해야 하지만 다른 탭이나 창에서 Kaya가 열려 있습니다. 계속하려면 닫아 주세요.",
+      "newerVersion": "이 라이브러리는 더 최신 버전의 Kaya에서 업데이트되었습니다. 열려면 페이지를 새로고침하거나 앱을 업데이트하세요."
+    },
     "emptyLibrary": "라이브러리가 비어 있습니다",
     "emptyLibraryHint": "SGF 파일을 드롭하거나 우클릭하여 폴더 생성",
     "dropToAdd": "드롭하여 라이브러리에 추가",

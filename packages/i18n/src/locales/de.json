@@ -307,6 +307,10 @@
     "exportLibraryAsZip": "Bibliothek als ZIP exportieren",
     "clearLibrary": "Bibliothek leeren",
     "loading": "Wird geladen...",
+    "openIssue": {
+      "blocked": "Die Bibliothek muss aktualisiert werden, aber Kaya ist noch in einem anderen Tab oder Fenster geöffnet. Schließe es, um fortzufahren.",
+      "newerVersion": "Diese Bibliothek wurde von einer neueren Kaya-Version aktualisiert. Lade die Seite neu oder aktualisiere die App, um sie zu öffnen."
+    },
     "emptyLibrary": "Bibliothek ist leer",
     "emptyLibraryHint": "SGF-Dateien hierher ziehen oder Rechtsklick für neuen Ordner",
     "dropToAdd": "Ablegen zum Hinzufügen",

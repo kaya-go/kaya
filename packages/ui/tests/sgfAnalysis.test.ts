@@ -21,6 +21,93 @@ import {
   serializeAnalysis,
 } from '../src/utils/sgfAnalysis';
 
+describe('extractAnalysisFromTree preferModelIds', () => {
+  beforeEach(clearAllCaches);
+
+  test('prefers the matching mid over the first value', () => {
+    const first = JSON.stringify({ w: 0.1, s: 0, m: [], mid: 'other.onnx' }).replace(/]/g, '\\]');
+    const preferred = JSON.stringify({ w: 0.9, s: 2, m: [], mid: 'mine.onnx' }).replace(
+      /]/g,
+      '\\]'
+    );
+    const sgf = `(;SZ[9]KM[7.5];B[ee]KA[${first}][${preferred}])`;
+    const root = sgfNodeToGameTreeNode(parse(sgf)[0]) as GameTreeNode<SGFProperty>;
+    const tree = new GameTree<SGFProperty>({ root });
+    const cache = new Map<string, AnalysisResult>();
+    extractAnalysisFromTree(tree, cache, { boardSize: 9, komi: 7.5 }, 7.5, ['mine.onnx']);
+    expect([...cache.values()].map(r => r.winRate)).toEqual([0.9]);
+  });
+
+  test('does not fall back to another mid when prefer misses', () => {
+    const other = JSON.stringify({ w: 0.1, s: 0, m: [], mid: 'other.onnx' }).replace(/]/g, '\\]');
+    const sgf = `(;SZ[9]KM[7.5];B[ee]KA[${other}])`;
+    const root = sgfNodeToGameTreeNode(parse(sgf)[0]) as GameTreeNode<SGFProperty>;
+    const tree = new GameTree<SGFProperty>({ root });
+    const cache = new Map<string, AnalysisResult>();
+    const n = extractAnalysisFromTree(tree, cache, { boardSize: 9, komi: 7.5 }, 7.5, ['mine.onnx']);
+    expect(n).toBe(0);
+    expect(cache.size).toBe(0);
+  });
+
+  // Progressive KA / paste: omit prefer → unlabeled, else first value.
+  test('without prefer, takes unlabeled KA (no mid)', () => {
+    const unlabeled = JSON.stringify({ w: 0.7, s: 1, m: [] }).replace(/]/g, '\\]');
+    const sgf = `(;SZ[9]KM[7.5];B[ee]KA[${unlabeled}])`;
+    const root = sgfNodeToGameTreeNode(parse(sgf)[0]) as GameTreeNode<SGFProperty>;
+    const tree = new GameTree<SGFProperty>({ root });
+    const cache = new Map<string, AnalysisResult>();
+    const n = extractAnalysisFromTree(tree, cache, { boardSize: 9, komi: 7.5 }, 7.5);
+    expect(n).toBe(1);
+    expect([...cache.values()].map(r => r.winRate)).toEqual([0.7]);
+  });
+
+  test('without prefer, falls back to the first KA when every value has a mid', () => {
+    const withMid = JSON.stringify({ w: 0.7, s: 1, m: [], mid: 'mine.onnx' }).replace(/]/g, '\\]');
+    const other = JSON.stringify({ w: 0.3, s: 0, m: [], mid: 'other.onnx' }).replace(/]/g, '\\]');
+    const sgf = `(;SZ[9]KM[7.5];B[ee]KA[${withMid}][${other}])`;
+    const root = sgfNodeToGameTreeNode(parse(sgf)[0]) as GameTreeNode<SGFProperty>;
+    const tree = new GameTree<SGFProperty>({ root });
+    const cache = new Map<string, AnalysisResult>();
+    const n = extractAnalysisFromTree(tree, cache, { boardSize: 9, komi: 7.5 }, 7.5);
+    expect(n).toBe(1);
+    expect([...cache.values()].map(r => r.winRate)).toEqual([0.7]);
+  });
+
+  test('without prefer, unlabeled wins over a later mid', () => {
+    const withMid = JSON.stringify({ w: 0.1, s: 0, m: [], mid: 'mine.onnx' }).replace(/]/g, '\\]');
+    const unlabeled = JSON.stringify({ w: 0.9, s: 2, m: [] }).replace(/]/g, '\\]');
+    const sgf = `(;SZ[9]KM[7.5];B[ee]KA[${withMid}][${unlabeled}])`;
+    const root = sgfNodeToGameTreeNode(parse(sgf)[0]) as GameTreeNode<SGFProperty>;
+    const tree = new GameTree<SGFProperty>({ root });
+    const cache = new Map<string, AnalysisResult>();
+    extractAnalysisFromTree(tree, cache, { boardSize: 9, komi: 7.5 }, 7.5);
+    expect([...cache.values()].map(r => r.winRate)).toEqual([0.9]);
+  });
+
+  test('with prefer, matching mid wins; unlabeled is not a fallback', () => {
+    const unlabeled = JSON.stringify({ w: 0.2, s: 0, m: [] }).replace(/]/g, '\\]');
+    const preferred = JSON.stringify({ w: 0.8, s: 1, m: [], mid: 'mine.onnx' }).replace(
+      /]/g,
+      '\\]'
+    );
+    const sgf = `(;SZ[9]KM[7.5];B[ee]KA[${unlabeled}][${preferred}])`;
+    const root = sgfNodeToGameTreeNode(parse(sgf)[0]) as GameTreeNode<SGFProperty>;
+    const tree = new GameTree<SGFProperty>({ root });
+    const cache = new Map<string, AnalysisResult>();
+    extractAnalysisFromTree(tree, cache, { boardSize: 9, komi: 7.5 }, 7.5, ['mine.onnx']);
+    expect([...cache.values()].map(r => r.winRate)).toEqual([0.8]);
+
+    const onlyUnlabeled = `(;SZ[9]KM[7.5];B[ee]KA[${unlabeled}])`;
+    const tree2 = new GameTree<SGFProperty>({
+      root: sgfNodeToGameTreeNode(parse(onlyUnlabeled)[0]) as GameTreeNode<SGFProperty>,
+    });
+    const cache2 = new Map<string, AnalysisResult>();
+    expect(
+      extractAnalysisFromTree(tree2, cache2, { boardSize: 9, komi: 7.5 }, 7.5, ['mine.onnx'])
+    ).toBe(0);
+  });
+});
+
 describe('KA per-move visits', () => {
   test('round-trip, including a move the search never visited', () => {
     const result: AnalysisResult = {

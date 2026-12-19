@@ -1,18 +1,19 @@
 import { describe, test, expect } from 'bun:test';
+import { ROOT_FOLDER_ID } from '@kaya/game-library';
 import { idsMovableTo, renameInList, reparentItems } from '../src/utils/libraryItemsPatch';
 
 const items = [
-  { id: 'root-folder', name: 'games', parentId: null },
+  { id: 'root-folder', name: 'games', parentId: ROOT_FOLDER_ID },
   { id: 'nested', name: 'opening', parentId: 'root-folder' },
   { id: 'file', name: 'a.sgf', parentId: 'nested' },
 ];
 
 describe('reparentItems', () => {
   test('moves only the named rows and keeps the list when unchanged', () => {
-    const moved = reparentItems(items, ['file'], null);
-    expect(moved.find(item => item.id === 'file')?.parentId).toBeNull();
+    const moved = reparentItems(items, ['file'], ROOT_FOLDER_ID);
+    expect(moved.find(item => item.id === 'file')?.parentId).toBe(ROOT_FOLDER_ID);
     expect(moved.find(item => item.id === 'nested')?.parentId).toBe('root-folder');
-    expect(reparentItems(moved, ['file'], null)).toBe(moved);
+    expect(reparentItems(moved, ['file'], ROOT_FOLDER_ID)).toBe(moved);
   });
 });
 
@@ -29,6 +30,9 @@ describe('idsMovableTo', () => {
     expect(idsMovableTo(items, ['file'], 'root-folder')).toEqual(['file']);
     expect(idsMovableTo(items, ['root-folder'], 'root-folder')).toEqual([]);
     expect(idsMovableTo(items, ['root-folder'], 'nested')).toEqual([]);
-    expect(idsMovableTo(items, ['root-folder', 'file'], null)).toEqual(['root-folder', 'file']);
+    expect(idsMovableTo(items, ['root-folder', 'file'], ROOT_FOLDER_ID)).toEqual([
+      'root-folder',
+      'file',
+    ]);
   });
 });

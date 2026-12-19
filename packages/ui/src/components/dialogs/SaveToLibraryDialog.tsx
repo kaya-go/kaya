@@ -7,17 +7,17 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { LuFolder, LuFolderOpen, LuChevronRight, LuChevronDown } from 'react-icons/lu';
 import { useTranslation } from 'react-i18next';
-import type { LibraryItem } from '@kaya/game-library';
+import { ROOT_FOLDER_ID, type LibraryItemMeta, type LibraryItemId } from '@kaya/game-library';
 import { useCloseOnBack } from '../../hooks/useCloseOnBack';
 import './SaveFileDialog.css';
 
 interface SaveToLibraryDialogProps {
   isOpen: boolean;
   defaultFileName: string;
-  libraryItems: LibraryItem[];
+  libraryItems: LibraryItemMeta[];
   selectedFolderId: string | null;
   onClose: () => void;
-  onSave: (fileName: string, folderId: string | null) => void;
+  onSave: (fileName: string, folderId: LibraryItemId) => void;
 }
 
 interface FolderNode {
@@ -37,7 +37,7 @@ export const SaveToLibraryDialog: React.FC<SaveToLibraryDialogProps> = ({
   const { t } = useTranslation();
   useCloseOnBack(isOpen, onClose);
   const [fileName, setFileName] = useState(defaultFileName);
-  const [targetFolderId, setTargetFolderId] = useState<string | null>(null);
+  const [targetFolderId, setTargetFolderId] = useState<LibraryItemId>(ROOT_FOLDER_ID);
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set());
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -82,13 +82,13 @@ export const SaveToLibraryDialog: React.FC<SaveToLibraryDialogProps> = ({
         const selectedItem = libraryItems.find(item => item.id === selectedFolderId);
         if (selectedItem?.type === 'folder') {
           setTargetFolderId(selectedFolderId);
-        } else if (selectedItem?.parentId) {
+        } else if (selectedItem) {
           setTargetFolderId(selectedItem.parentId);
         } else {
-          setTargetFolderId(null);
+          setTargetFolderId(ROOT_FOLDER_ID);
         }
       } else {
-        setTargetFolderId(null);
+        setTargetFolderId(ROOT_FOLDER_ID);
       }
       // Focus input after dialog opens
       setTimeout(() => {
@@ -188,8 +188,8 @@ export const SaveToLibraryDialog: React.FC<SaveToLibraryDialogProps> = ({
           <label style={{ marginTop: '16px' }}>{t('saveToFolder')}</label>
           <div className="folder-selector">
             <div
-              className={`folder-item root-folder ${targetFolderId === null ? 'selected' : ''}`}
-              onClick={() => setTargetFolderId(null)}
+              className={`folder-item root-folder ${targetFolderId === ROOT_FOLDER_ID ? 'selected' : ''}`}
+              onClick={() => setTargetFolderId(ROOT_FOLDER_ID)}
             >
               <span className="folder-expand-placeholder" />
               <span className="folder-icon">

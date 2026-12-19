@@ -3,10 +3,10 @@
  * Folders come before files, and each level is ordered by name.
  */
 
-import type { LibraryItem } from '@kaya/game-library';
+import type { LibraryItemMeta } from '@kaya/game-library';
 import type { TreeNode } from './LibraryTreeNode';
 
-export function buildLibraryTree(items: readonly LibraryItem[]): TreeNode[] {
+export function buildLibraryTree(items: readonly LibraryItemMeta[]): TreeNode[] {
   const itemMap = new Map<string, TreeNode>();
   const roots: TreeNode[] = [];
 

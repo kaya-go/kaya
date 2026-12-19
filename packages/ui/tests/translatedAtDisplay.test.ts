@@ -49,6 +49,11 @@ describe('strings translated where they are shown', () => {
     expect(missingIn('toast.autoSaveTooLarge')).toEqual([]);
   });
 
+  test('why the library cannot be opened is translated in every locale', () => {
+    expect(missingIn('library.openIssue.blocked')).toEqual([]);
+    expect(missingIn('library.openIssue.newerVersion')).toEqual([]);
+  });
+
   test('neither app hardcodes the autosave toast', () => {
     for (const app of ['web', 'desktop']) {
       const source = readFileSync(

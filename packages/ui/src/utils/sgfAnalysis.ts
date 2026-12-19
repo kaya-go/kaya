@@ -1,4 +1,5 @@
 import { ANALYSIS_ENGINE_VERSION, type AnalysisResult, type MoveSuggestion } from '@kaya/ai-engine';
+import type { KayaAnalysisData } from '@kaya/game-library';
 import type { SGFNodeData } from '@kaya/sgf';
 import type { GameTree, GameTreeNode } from '@kaya/gametree';
 import {
@@ -8,39 +9,6 @@ import {
   type BoardDimensions,
 } from './gameCache';
 import type { SGFProperty } from '../types/game';
-
-/**
- * Kaya Analysis Data Structure (JSON format for SGF)
- * Short keys to minimize file size.
- */
-export interface KayaAnalysisData {
-  /** Win Rate (0.0 to 1.0) */
-  w: number;
-  /** Score Lead (points, + for Black) */
-  s: number;
-  /** Visits (total simulations) - Optional for raw NN */
-  v?: number;
-  /** Moves (Suggestions) */
-  m: Array<{
-    /** Move coordinate (e.g., "Q16") */
-    m: string;
-    /** Probability (Policy) */
-    p: number;
-    /** Win Rate for this move (Optional) */
-    w?: number;
-    /** Score Lead for this move (Optional) */
-    s?: number;
-    /** Visits for this move (Optional) */
-    v?: number;
-  }>;
-  /** Ownership (Optional: Compressed string) */
-  o?: string;
-  /**
-   * ANALYSIS_ENGINE_VERSION that computed the values. Absent: 1, every KA
-   * saved before 0.5.0.
-   */
-  e?: number;
-}
 
 /**
  * Property key for Kaya Analysis
@@ -90,10 +58,8 @@ function decodeOwnership(encoded: string): number[] {
   return result;
 }
 
-/**
- * Serialize AnalysisResult to compressed JSON string
- */
-export function serializeAnalysis(result: AnalysisResult): string {
+/** Short-key payload for SGF `KA` / library `analyses` (no JSON yet). */
+export function toKayaAnalysisData(result: AnalysisResult): KayaAnalysisData {
   const data: KayaAnalysisData = {
     w: Number(result.winRate.toFixed(4)),
     s: Number(result.scoreLead.toFixed(2)),
@@ -110,7 +76,6 @@ export function serializeAnalysis(result: AnalysisResult): string {
     data.v = result.visits;
   }
 
-  // Add quantized ownership if available
   if (result.ownership && result.ownership.length > 0) {
     data.o = encodeOwnership(result.ownership);
   }
@@ -119,7 +84,44 @@ export function serializeAnalysis(result: AnalysisResult): string {
   // not pass its values for this engine's.
   data.e = result.engineVersion ?? ANALYSIS_ENGINE_VERSION;
 
-  return JSON.stringify(data);
+  return data;
+}
+
+/**
+ * Serialize AnalysisResult to compressed JSON string
+ */
+export function serializeAnalysis(result: AnalysisResult): string {
+  return JSON.stringify(toKayaAnalysisData(result));
+}
+
+/** Rebuild an AnalysisResult from short-key data (KA JSON or analyses store). */
+export function analysisFromKayaData(
+  data: KayaAnalysisData,
+  currentTurn: 'B' | 'W'
+): AnalysisResult {
+  const moveSuggestions: MoveSuggestion[] = data.m.map(m => ({
+    move: m.m,
+    probability: m.p,
+    ...(m.w != null ? { winRate: m.w } : {}),
+    ...(m.s != null ? { scoreLead: m.s } : {}),
+    ...(m.v != null ? { visits: m.v } : {}),
+  }));
+
+  const result: AnalysisResult = {
+    winRate: data.w,
+    scoreLead: data.s,
+    visits: data.v,
+    currentTurn,
+    moveSuggestions,
+    // Shown, but answers a request only when this engine version wrote it.
+    engineVersion: data.e ?? 1,
+  };
+
+  if (data.o) {
+    result.ownership = decodeOwnership(data.o);
+  }
+
+  return result;
 }
 
 /**
@@ -127,32 +129,7 @@ export function serializeAnalysis(result: AnalysisResult): string {
  */
 export function parseAnalysis(json: string, currentTurn: 'B' | 'W'): AnalysisResult | null {
   try {
-    const data: KayaAnalysisData = JSON.parse(json);
-
-    const moveSuggestions: MoveSuggestion[] = data.m.map(m => ({
-      move: m.m,
-      probability: m.p,
-      ...(m.w != null ? { winRate: m.w } : {}),
-      ...(m.s != null ? { scoreLead: m.s } : {}),
-      ...(m.v != null ? { visits: m.v } : {}),
-    }));
-
-    const result: AnalysisResult = {
-      winRate: data.w,
-      scoreLead: data.s,
-      visits: data.v,
-      currentTurn, // Caller must provide this as it's not stored in the JSON (inferred from node)
-      moveSuggestions,
-      // Shown, but answers a request only when this engine version wrote it.
-      engineVersion: data.e ?? 1,
-    };
-
-    // Restore ownership if present
-    if (data.o) {
-      result.ownership = decodeOwnership(data.o);
-    }
-
-    return result;
+    return analysisFromKayaData(JSON.parse(json) as KayaAnalysisData, currentTurn);
   } catch (e) {
     console.warn('Failed to parse Kaya Analysis data:', e);
     return null;
@@ -165,8 +142,23 @@ export function parseAnalysis(json: string, currentTurn: 'B' | 'W'): AnalysisRes
  */
 export function injectAnalysisToNodeData(data: SGFNodeData, analysis: AnalysisResult): SGFNodeData {
   const newData = { ...data };
+  // Live cache is one model; multi-model library export uses getLibraryExportSgf.
   newData[KAYA_ANALYSIS_PROPERTY] = [serializeAnalysis(analysis)];
   return newData;
+}
+
+/**
+ * Copy of the node (and descendants) with every `KA` dropped. Does not mutate
+ * the live tree — library plain export / contents must stay game-only.
+ */
+export function stripKaFromNode<D extends SGFNodeData>(node: GameTreeNode<D>): GameTreeNode<D> {
+  const data = { ...node.data };
+  delete data[KAYA_ANALYSIS_PROPERTY];
+  return {
+    ...node,
+    data,
+    children: node.children.map(child => stripKaFromNode(child)),
+  };
 }
 
 /**
@@ -197,26 +189,66 @@ export function injectAnalysisToTree(
 }
 
 /**
- * Read the `KA` analysis stored in a tree into the analysis cache, under the
- * key of each node's position (see injectAnalysisToTree). Returns the number of
- * positions read.
+ * Pick one multi-value `KA` JSON for the live (one-model) cache.
+ *
+ * - `preferModelIds` set → only an explicit `mid` that matches; else null
+ *   (never another model's mid; `answers()` is model-blind).
+ * - omit prefer → unlabeled (`mid` null) if present, else the first value
+ *   (paste / interchange SGF may only carry labeled `KA`).
+ */
+function pickKaJson(values: string[], preferModelIds?: readonly string[]): string | null {
+  // `mid: null` = missing/empty field (legacy); never conflated with an
+  // explicit mid string (any non-empty value is a real model id).
+  const parsed: { json: string; mid: string | null }[] = [];
+  for (const json of values) {
+    try {
+      // Values come from a parsed tree — already SGF-unescaped.
+      const data = JSON.parse(json) as KayaAnalysisData;
+      const mid = data.mid && data.mid.length > 0 ? data.mid : null;
+      parsed.push({ json, mid });
+    } catch {
+      // Skip unreadable values; another may still parse.
+    }
+  }
+  if (parsed.length === 0) return null;
+  if (preferModelIds) {
+    for (const id of preferModelIds) {
+      const hit = parsed.find(p => p.mid === id);
+      if (hit) return hit.json;
+    }
+    return null;
+  }
+  // Prefer unlabeled (progressive KA); else first value (e.g. export with mid).
+  return parsed.find(p => p.mid === null)?.json ?? parsed[0].json;
+}
+
+/**
+ * Read `KA` into the analysis cache under each node's position key (see
+ * injectAnalysisToTree).
+ *
+ * Omit `preferModelIds` for progressive KA / paste: unlabeled if any, else
+ * first value. Pass ids when a matching explicit mid is required. Returns fill
+ * count.
  */
 export function extractAnalysisFromTree(
   tree: GameTree<SGFProperty>,
   cache: Map<string, AnalysisResult>,
   dimensions: BoardDimensions,
-  komi: number
+  komi: number,
+  preferModelIds?: readonly string[]
 ): number {
   let extractedCount = 0;
 
   for (const node of tree.listNodes()) {
-    const json = node.data[KAYA_ANALYSIS_PROPERTY]?.[0];
+    const values = node.data[KAYA_ANALYSIS_PROPERTY];
+    if (!values || values.length === 0) continue;
+
+    const json = pickKaJson(values, preferModelIds);
     if (!json) continue;
 
     const state = reconstructAnalysisState(tree, node.id, dimensions);
     const analysis = parseAnalysis(json, state.nextToPlay);
     if (!analysis) continue;
-
     cache.set(analysisCacheKey(state, komi), analysis);
     extractedCount++;
   }

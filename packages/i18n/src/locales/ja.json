@@ -307,6 +307,10 @@
     "exportLibraryAsZip": "ライブラリをZIPでエクスポート",
     "clearLibrary": "ライブラリをクリア",
     "loading": "読み込み中...",
+    "openIssue": {
+      "blocked": "ライブラリの更新が必要ですが、別のタブまたはウィンドウで Kaya が開いています。閉じると続行します。",
+      "newerVersion": "このライブラリは新しいバージョンの Kaya で更新されています。ページを再読み込みするか、アプリを更新してください。"
+    },
     "emptyLibrary": "ライブラリは空です",
     "emptyLibraryHint": "SGFファイルをドロップするか右クリックでフォルダを作成",
     "dropToAdd": "ドロップしてライブラリに追加",

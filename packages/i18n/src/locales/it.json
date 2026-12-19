@@ -307,6 +307,10 @@
     "exportLibraryAsZip": "Esporta libreria come ZIP",
     "clearLibrary": "Svuota libreria",
     "loading": "Caricamento...",
+    "openIssue": {
+      "blocked": "La libreria deve essere aggiornata, ma Kaya è aperto in un'altra scheda o finestra. Chiudila per continuare.",
+      "newerVersion": "Questa libreria è stata aggiornata da una versione più recente di Kaya. Ricarica la pagina o aggiorna l'app per aprirla."
+    },
     "emptyLibrary": "La libreria è vuota",
     "emptyLibraryHint": "Trascina file SGF qui o clicca destro per creare una cartella",
     "dropToAdd": "Rilascia per aggiungere",

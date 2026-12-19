@@ -30,7 +30,6 @@ export const AIAnalysisProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     setAnalysisMode,
     moveNumber,
     gameId,
-    customAIModel,
     gameTree,
     currentNodeId,
     aiSettings,
@@ -54,7 +53,6 @@ export const AIAnalysisProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         setAnalysisMode: ctx.setAnalysisMode,
         moveNumber: ctx.moveNumber,
         gameId: ctx.gameId,
-        customAIModel: ctx.customAIModel,
         gameTree: ctx.gameTree,
         currentNodeId: ctx.currentNodeId,
         aiSettings: ctx.aiSettings,
@@ -175,25 +173,8 @@ export const AIAnalysisProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   // Track if this is the first render (to avoid clearing on mount)
   const isFirstRenderRef = useRef(true);
 
-  // Track previous model to detect actual model changes
-  const prevModelRef = useRef<string | null>(null);
-
-  // Clear cache only when the AI model itself changes (not backend, not toggle)
-  useEffect(() => {
-    const currentModelId = customAIModel?.id ?? null;
-
-    // Skip on initial mount
-    if (prevModelRef.current === null) {
-      prevModelRef.current = currentModelId;
-      return;
-    }
-
-    // Only clear if model actually changed
-    if (prevModelRef.current !== currentModelId) {
-      analysisCache.current.clear();
-      prevModelRef.current = currentModelId;
-    }
-  }, [customAIModel, analysisCache]);
+  // Model switch clear→hydrate lives in useSyncAnalysisCacheOnModelChange
+  // (under LibraryProvider, which has the open file id).
 
   // Track previous komi to detect changes
   const prevKomiRef = useRef<number | undefined>(undefined);

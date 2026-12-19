@@ -1,8 +1,8 @@
 import { useState, useCallback } from 'react';
-import type { LibraryItem, LibraryItemId } from '@kaya/game-library';
+import { ROOT_FOLDER_ID, type LibraryItemMeta, type LibraryItemId } from '@kaya/game-library';
 import { collapseId, expandId, sameIdSet } from '../utils/librarySelection';
 
-export function useLibrarySelection(items: LibraryItem[]) {
+export function useLibrarySelection(items: LibraryItemMeta[]) {
   const [selectedId, setSelectedId] = useState<LibraryItemId | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<LibraryItemId>>(new Set());
   const [expandedIds, setExpandedIds] = useState<Set<LibraryItemId>>(new Set());
@@ -34,11 +34,10 @@ export function useLibrarySelection(items: LibraryItem[]) {
     });
   }, []);
 
-  const getVisibleItemsInOrder = useCallback((): LibraryItem[] => {
-    const result: LibraryItem[] = [];
-    const rootItems = items.filter(item => !item.parentId);
+  const getVisibleItemsInOrder = useCallback((): LibraryItemMeta[] => {
+    const result: LibraryItemMeta[] = [];
 
-    const sortItems = (itemList: LibraryItem[]) => {
+    const sortItems = (itemList: LibraryItemMeta[]) => {
       return [...itemList].sort((a, b) => {
         if (a.type !== b.type) {
           return a.type === 'folder' ? -1 : 1;
@@ -47,8 +46,8 @@ export function useLibrarySelection(items: LibraryItem[]) {
       });
     };
 
-    const traverse = (parentId: LibraryItemId | null) => {
-      const children = parentId ? items.filter(item => item.parentId === parentId) : rootItems;
+    const traverse = (parentId: LibraryItemId) => {
+      const children = items.filter(item => item.parentId === parentId);
 
       for (const item of sortItems(children)) {
         result.push(item);
@@ -58,7 +57,7 @@ export function useLibrarySelection(items: LibraryItem[]) {
       }
     };
 
-    traverse(null);
+    traverse(ROOT_FOLDER_ID);
     return result;
   }, [items, expandedIds]);
 

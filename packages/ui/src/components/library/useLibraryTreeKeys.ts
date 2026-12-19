@@ -19,7 +19,7 @@ interface LibraryTreeClipboard {
   canPaste: boolean;
   copy: (ids: readonly LibraryItemId[]) => void;
   cut: (ids: readonly LibraryItemId[]) => void;
-  paste: (parentId: LibraryItemId | null) => Promise<void>;
+  paste: (parentId: LibraryItemId) => Promise<void>;
 }
 
 /** Keys the board also listens to (move / branch nav, play at the cursor) — keep them on the tree. */
@@ -60,7 +60,7 @@ export function useLibraryTreeKeys(
         else if (key === 'x') cut([...selectedIds]);
         else {
           const item = tree.focusedNode?.data.data ?? null;
-          void paste(item ? pasteParentId(item) : null);
+          void paste(pasteParentId(item));
         }
         return;
       }

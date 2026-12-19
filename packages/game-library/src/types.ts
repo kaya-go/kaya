@@ -7,6 +7,44 @@
 /** Unique identifier for library items */
 export type LibraryItemId = string;
 
+/** Stable id for which network produced an analysis (`name.quant.onnx`). */
+export type AnalysisModelId = string;
+
+/**
+ * Short-key JSON for SGF `KA` and the library `analyses` store. Same shape in
+ * both places so a result round-trips without a second schema.
+ */
+export interface KayaAnalysisData {
+  /** Win Rate (0.0 to 1.0) */
+  w: number;
+  /** Score Lead (points, + for Black) */
+  s: number;
+  /** Visits (total simulations) — optional for raw NN */
+  v?: number;
+  /** Move suggestions */
+  m: Array<{
+    /** Move coordinate (e.g., "Q16") */
+    m: string;
+    /** Policy prior 0.0 to 1.0 */
+    p: number;
+    w?: number;
+    s?: number;
+    v?: number;
+  }>;
+  /** Ownership map, compressed string */
+  o?: string;
+  /**
+   * ANALYSIS_ENGINE_VERSION that computed the values. Absent: 1, every KA
+   * saved before 0.5.0.
+   */
+  e?: number;
+  /**
+   * Model id that produced this result (`name.quantization.onnx`). Absent on
+   * KA written before multi-model persistence.
+   */
+  mid?: string;
+}
+
 /** Type of library item */
 export type LibraryItemType = 'file' | 'folder';
 
@@ -46,8 +84,11 @@ export interface LibraryItemBase {
   name: string;
   /** Item type */
   type: LibraryItemType;
-  /** Parent folder ID (null for root items) */
-  parentId: LibraryItemId | null;
+  /**
+   * Id of the parent folder. Items at the library root use `ROOT_FOLDER_ID`
+   * (`''`), which IndexedDB can index (unlike `null`).
+   */
+  parentId: LibraryItemId;
   /** Creation timestamp */
   createdAt: number;
   /** Last modified timestamp */
@@ -61,19 +102,48 @@ export interface LibraryFolder extends LibraryItemBase {
   itemCount: number;
 }
 
-/** A file (SGF game) in the library */
+/** A file (SGF game) in the library. SGF text lives in the `contents` store — use `getSgf`. */
 export interface LibraryFile extends LibraryItemBase {
   type: 'file';
-  /** SGF content */
-  content: string;
   /** Extracted metadata from SGF */
   metadata: SGFMetadata;
   /** File size in bytes */
   size: number;
 }
 
-/** Union type for any library item */
-export type LibraryItem = LibraryFolder | LibraryFile;
+/** One row in the `contents` object store (SGF text for a library file). */
+export interface LibraryContent {
+  /** Same id as the `LibraryFile` row in `meta` */
+  id: LibraryItemId;
+  /** SGF text */
+  sgf: string;
+}
+
+/**
+ * One row in the `analyses` store: every analysed position for one file + model.
+ * IndexedDB keyPath: `['fileId', 'modelId']`.
+ */
+export interface AnalysisRecord {
+  fileId: LibraryItemId;
+  modelId: AnalysisModelId;
+  engineVersion: number;
+  updatedAt: number;
+  /**
+   * `positionHash` (SHA-256 of the in-memory position cache key, base64url,
+   * no padding) → short-key payload (same shape as SGF `KA` JSON).
+   * A save replaces this map for the model.
+   */
+  results: Record<string, KayaAnalysisData>;
+}
+
+/**
+ * Analysis payload for create/update. Storage stamps `fileId` from the file
+ * being written so the row stays aligned with meta/contents in one transaction.
+ */
+export type AnalysisInput = Omit<AnalysisRecord, 'fileId'>;
+
+/** A row in the `meta` store (file or folder metadata; SGF lives in `contents`). */
+export type LibraryItemMeta = LibraryFolder | LibraryFile;
 
 /**
  * How content entering the library is checked: `strict` for a new file (it
@@ -88,27 +158,46 @@ export type SgfValidation = 'strict' | 'tolerant';
 export interface CreateFileOptions {
   name: string;
   content: string;
-  parentId?: LibraryItemId | null;
+  /** Parent folder. Omit, or pass `ROOT_FOLDER_ID`, for the library root. */
+  parentId?: LibraryItemId;
   /** `strict` unless the content was already in a library. */
   validation?: SgfValidation;
+  /**
+   * When non-empty, each model's row is written in the same transaction as
+   * meta + contents (storage stamps `fileId`).
+   */
+  analyses?: AnalysisInput[];
 }
 
 /** Options for updating a file's content */
 export interface UpdateFileOptions {
   /** `strict` unless the content keeps parts already stored. */
   validation?: SgfValidation;
+  /**
+   * When set, replaces that model's analyses row in the same transaction as
+   * meta + contents (storage stamps `fileId`). Ignored when `analyses` is set.
+   */
+  analysis?: AnalysisInput;
+  /**
+   * When set, replaces each listed model's row in the same transaction
+   * (storage stamps `fileId`). Used when progressive KA→analyses migration
+   * writes every `mid` bucket from a still-embedded SGF.
+   */
+  analyses?: readonly AnalysisInput[];
 }
 
 /** Options for creating a new folder */
 export interface CreateFolderOptions {
   name: string;
-  parentId?: LibraryItemId | null;
+  /** Parent folder. Omit, or pass `ROOT_FOLDER_ID`, for the library root. */
+  parentId?: LibraryItemId;
 }
 
 /** Options for moving an item */
 export interface MoveItemOptions {
   itemId: LibraryItemId;
-  newParentId: LibraryItemId | null;
+  /** Destination folder. Pass `ROOT_FOLDER_ID` to move to the library root. */
+  newParentId: LibraryItemId;
 }
 
 /** Options for renaming an item */
@@ -155,17 +244,47 @@ export interface LibraryStats {
 
 /** Abstract interface for library storage */
 export interface LibraryStorage {
-  /** Initialize the storage (create database, etc.) */
-  initialize(): Promise<void>;
+  /**
+   * Initialize the storage (create database, etc.). `onBlocked` is called when
+   * a schema upgrade has to wait for another tab to let the library go.
+   */
+  initialize(options?: { onBlocked?: () => void }): Promise<void>;
 
-  /** Get all items in a folder (or root if parentId is null) */
-  getItems(parentId?: LibraryItemId | null): Promise<LibraryItem[]>;
+  /** Get all items in a folder. Omit `parentId`, or pass `ROOT_FOLDER_ID`, for the root. */
+  getItems(parentId?: LibraryItemId): Promise<LibraryItemMeta[]>;
 
   /** Get all items recursively */
-  getAllItems(): Promise<LibraryItem[]>;
+  getAllItems(): Promise<LibraryItemMeta[]>;
 
   /** Get a single item by ID */
-  getItem(id: LibraryItemId): Promise<LibraryItem | null>;
+  getItem(id: LibraryItemId): Promise<LibraryItemMeta | null>;
+
+  /** SGF text for a file, or null when missing (`contents` only — no KA embed) */
+  getSgf(id: LibraryItemId): Promise<string | null>;
+
+  /** One file+model analyses row, or null when missing. */
+  getAnalysis(fileId: LibraryItemId, modelId: AnalysisModelId): Promise<AnalysisRecord | null>;
+
+  /**
+   * Analysis rows for a file (one row per model). Pass `modelId` for that
+   * model only; omit for every model stored for that file.
+   */
+  getAnalyses(fileId: LibraryItemId, modelId?: AnalysisModelId): Promise<AnalysisRecord[]>;
+
+  /** Upsert one file+model analyses row (replaces its `results` map). */
+  putAnalysis(record: AnalysisRecord): Promise<void>;
+
+  /** Upsert many file+model analyses rows in one transaction. Empty is a no-op. */
+  putAnalyses(records: readonly AnalysisRecord[]): Promise<void>;
+
+  /** Drop one file+model analyses row. */
+  deleteAnalysis(fileId: LibraryItemId, modelId: AnalysisModelId): Promise<void>;
+
+  /**
+   * Drop analyses for a file. Omit `modelIds` (or pass nothing) to clear every
+   * model; pass model ids to delete only those rows.
+   */
+  deleteAnalyses(fileId: LibraryItemId, modelIds?: readonly AnalysisModelId[]): Promise<void>;
 
   /** Create a new file */
   createFile(options: CreateFileOptions): Promise<LibraryFile>;
@@ -177,19 +296,35 @@ export interface LibraryStorage {
   updateFile(id: LibraryItemId, content: string, options?: UpdateFileOptions): Promise<LibraryFile>;
 
   /** Rename an item */
-  renameItem(options: RenameItemOptions): Promise<LibraryItem>;
+  renameItem(options: RenameItemOptions): Promise<LibraryItemMeta>;
 
   /** Move an item to a new parent */
-  moveItem(options: MoveItemOptions): Promise<LibraryItem>;
+  moveItem(options: MoveItemOptions): Promise<LibraryItemMeta>;
 
   /** Delete an item (and all children if folder) */
   deleteItem(id: LibraryItemId): Promise<void>;
 
-  /** Import files from a ZIP archive */
-  importZip(data: ArrayBuffer): Promise<ImportResult>;
+  /**
+   * Import files from a ZIP archive. Pass `prepareSgf` from the UI to strip
+   * `KA` into analyses; storage itself does not parse analysis.
+   */
+  importZip(
+    data: ArrayBuffer,
+    options?: {
+      prepareSgf?: (sgf: string) => Promise<{
+        content: string;
+        analyses?: AnalysisInput[];
+      }>;
+    }
+  ): Promise<ImportResult>;
 
-  /** Export the entire library as a ZIP archive */
-  exportZip(): Promise<ExportResult>;
+  /**
+   * Export the library as a ZIP. Pass `readSgf` from the UI to embed analyses;
+   * default reads plain `contents`.
+   */
+  exportZip(options?: {
+    readSgf?: (id: LibraryItemId) => Promise<string | null>;
+  }): Promise<ExportResult>;
 
   /** Get storage statistics */
   getStats(): Promise<LibraryStats>;

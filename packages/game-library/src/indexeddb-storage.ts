@@ -7,10 +7,14 @@
 
 import type {
   LibraryStorage,
-  LibraryItem,
+  LibraryItemMeta,
   LibraryFile,
   LibraryFolder,
   LibraryItemId,
+  LibraryContent,
+  AnalysisRecord,
+  AnalysisModelId,
+  AnalysisInput,
   CreateFileOptions,
   CreateFolderOptions,
   MoveItemOptions,
@@ -29,13 +33,26 @@ import {
   sanitizeFilename,
   ensureSGFExtension,
   makeUniqueName,
+  ROOT_FOLDER_ID,
 } from './utils';
+import {
+  addWithUniqueName,
+  deleteAnalysisRows,
+  mutateMeta,
+  putAnalysisRows,
+  removeItem,
+  replaceFile,
+} from './indexeddb-transactions';
 import {
   openDatabase,
   migrateSgfExtensions,
-  getStore,
+  getMetaStore,
+  getContentsStore,
+  getLibraryStores,
+  getAnalysesStore,
   idbRequest,
   transactionDone,
+  type OpenDatabaseOptions,
 } from './indexeddb-db-init';
 import { importZipToStorage, exportStorageToZip } from './indexeddb-zip-operations';
 
@@ -44,19 +61,22 @@ export class IndexedDBStorage implements LibraryStorage {
   private initPromise: Promise<void> | null = null;
   private initError: Error | null = null;
 
-  async initialize(): Promise<void> {
-    // If already initialized, return immediately
-    if (this.db) return;
-
+  async initialize(options: OpenDatabaseOptions = {}): Promise<void> {
     // If initialization failed previously, throw the cached error
     if (this.initError) {
       throw this.initError;
     }
 
-    // If initialization is in progress, wait for it
+    // Always wait for an in-flight init: `this.db` is assigned before
+    // migrateSgfExtensions finishes, and that migration holds a readwrite on
+    // `meta`. Returning early here let refresh/getItem race the migration and
+    // queue forever if anything else nested another overlapping write.
     if (this.initPromise) {
       return this.initPromise;
     }
+
+    // If already initialized, return immediately
+    if (this.db) return;
 
     // Check if IndexedDB is available
     if (typeof indexedDB === 'undefined') {
@@ -68,13 +88,18 @@ export class IndexedDBStorage implements LibraryStorage {
 
     this.initPromise = (async () => {
       try {
-        this.db = await openDatabase();
+        this.db = await openDatabase(options);
 
         // Handle database connection being closed unexpectedly
         this.db.onclose = () => {
           this.db = null;
           this.initPromise = null;
         };
+
+        // A newer Kaya in another tab is upgrading the schema, and waits for
+        // every older connection to close. The next use of the library here
+        // then reports `LibraryVersionError` instead of blocking that tab.
+        this.db.onversionchange = () => this.close();
 
         this.db.onerror = () => {
           console.error('IndexedDB error occurred');
@@ -102,100 +127,49 @@ export class IndexedDBStorage implements LibraryStorage {
    * This allows operations to wait for initialization if it's in progress.
    */
   private async ensureInitialized(): Promise<void> {
-    if (this.db) return;
-
-    // If there's an initialization in progress, wait for it
+    // Prefer waiting on initPromise even when `this.db` is already set — the
+    // connection is usable for new transactions only after migrations finish.
+    if (this.initError) {
+      throw this.initError;
+    }
     if (this.initPromise) {
       await this.initPromise;
       return;
     }
+    if (this.db) return;
 
-    // If there was an initialization error, throw it
-    if (this.initError) {
-      throw this.initError;
-    }
-
-    // Try to initialize
     await this.initialize();
   }
 
-  private getStoreFromDb(mode: IDBTransactionMode = 'readonly'): IDBObjectStore {
+  private requireDb(): IDBDatabase {
     if (!this.db) {
       throw new Error('Database not initialized. Please wait for initialization to complete.');
     }
-    return getStore(this.db, mode);
+    return this.db;
   }
 
   /**
-   * Pick a free name and store the new item inside ONE transaction.
-   *
-   * Choosing the name in one transaction and adding the record in another let
-   * two concurrent creates settle on the same name: IndexedDB serializes
-   * readwrite transactions on a store, so doing both in one means the second
-   * create sees the first. Duplicate names are not cosmetic - ZIP export
-   * writes one entry per name, so the duplicates were dropped on the way out.
+   * Close the IndexedDB connection. Needed on HMR dispose / page teardown —
+   * otherwise each reload opens another connection while abandoned readonly
+   * transactions on `contents` keep blocking every `readwrite` that touches it.
    */
-  private async addWithUniqueName<T extends LibraryItem>(
-    parentId: LibraryItemId | null,
-    desiredName: string,
-    build: (uniqueName: string) => T
-  ): Promise<T> {
-    const store = this.getStoreFromDb('readwrite');
-    const committed = transactionDone(store.transaction);
-
-    let siblings: LibraryItem[];
-    if (parentId === null) {
-      const all = await idbRequest<LibraryItem[]>(store.getAll());
-      siblings = all.filter(item => item.parentId === null);
-    } else {
-      siblings = await idbRequest<LibraryItem[]>(store.index('parentId').getAll(parentId));
+  close(): void {
+    if (this.db) {
+      try {
+        this.db.close();
+      } catch {
+        // ignore — connection may already be closing
+      }
+      this.db = null;
     }
-
-    const item = build(makeUniqueName(desiredName, siblings));
-    // Same `store`, so the add rides the transaction the read was issued on.
-    await idbRequest(store.add(item));
-    await committed;
-    return item;
+    this.initPromise = null;
+    this.initError = null;
   }
 
-  /**
-   * Read an item, transform it and write it back inside ONE transaction.
-   *
-   * Reading through one transaction and writing through another leaves a
-   * window for a concurrent writer: the second write is built on a record
-   * read before the first landed, so it silently reverts it. An autosave
-   * racing a rename did exactly that, restoring the pre-save game content.
-   */
-  private async mutateItem<T extends LibraryItem>(
-    id: LibraryItemId,
-    transform: (current: LibraryItem) => T
-  ): Promise<T> {
-    const store = this.getStoreFromDb('readwrite');
-    const committed = transactionDone(store.transaction);
-    const current = await idbRequest<LibraryItem | null>(store.get(id));
-    if (!current) {
-      throw new Error('Item not found');
-    }
-    const updated = transform(current);
-    // Same `store`, so the put rides the transaction the get was issued on.
-    await idbRequest(store.put(updated));
-    await committed;
-    return updated;
-  }
-
-  async getItems(parentId: LibraryItemId | null = null): Promise<LibraryItem[]> {
+  async getItems(parentId: LibraryItemId = ROOT_FOLDER_ID): Promise<LibraryItemMeta[]> {
     await this.ensureInitialized();
-    const store = this.getStoreFromDb();
-    const index = store.index('parentId');
-
-    // For root items, we need to filter manually since IndexedDB doesn't index null well
-    let items: LibraryItem[];
-    if (parentId === null) {
-      const allItems = await idbRequest<LibraryItem[]>(store.getAll());
-      items = allItems.filter(item => item.parentId === null);
-    } else {
-      items = await idbRequest<LibraryItem[]>(index.getAll(parentId));
-    }
+    const meta = getMetaStore(this.requireDb());
+    const items = await idbRequest<LibraryItemMeta[]>(meta.index('parentId').getAll(parentId));
 
     // Sort: folders first, then by name
     return items.sort((a, b) => {
@@ -206,29 +180,86 @@ export class IndexedDBStorage implements LibraryStorage {
     });
   }
 
-  async getAllItems(): Promise<LibraryItem[]> {
+  async getAllItems(): Promise<LibraryItemMeta[]> {
     await this.ensureInitialized();
-    const store = this.getStoreFromDb();
-    return idbRequest<LibraryItem[]>(store.getAll());
+    return idbRequest<LibraryItemMeta[]>(getMetaStore(this.requireDb()).getAll());
   }
 
-  async getItem(id: LibraryItemId): Promise<LibraryItem | null> {
+  async getItem(id: LibraryItemId): Promise<LibraryItemMeta | null> {
     await this.ensureInitialized();
-    const store = this.getStoreFromDb();
     // IndexedDB yields `undefined` for a missing key; the signature promises null.
-    return (await idbRequest<LibraryItem | undefined>(store.get(id))) ?? null;
+    return (
+      (await idbRequest<LibraryItemMeta | undefined>(getMetaStore(this.requireDb()).get(id))) ??
+      null
+    );
+  }
+
+  async getSgf(id: LibraryItemId): Promise<string | null> {
+    await this.ensureInitialized();
+    const row = await idbRequest<LibraryContent | undefined>(
+      getContentsStore(this.requireDb()).get(id)
+    );
+    return row?.sgf ?? null;
+  }
+
+  async getAnalysis(
+    fileId: LibraryItemId,
+    modelId: AnalysisModelId
+  ): Promise<AnalysisRecord | null> {
+    await this.ensureInitialized();
+    const row = await idbRequest<AnalysisRecord | undefined>(
+      getAnalysesStore(this.requireDb()).get([fileId, modelId])
+    );
+    return row ?? null;
+  }
+
+  async getAnalyses(fileId: LibraryItemId, modelId?: AnalysisModelId): Promise<AnalysisRecord[]> {
+    if (modelId !== undefined) {
+      const row = await this.getAnalysis(fileId, modelId);
+      return row ? [row] : [];
+    }
+    await this.ensureInitialized();
+    return idbRequest<AnalysisRecord[]>(
+      getAnalysesStore(this.requireDb()).index('fileId').getAll(fileId)
+    );
+  }
+
+  async putAnalysis(record: AnalysisRecord): Promise<void> {
+    await this.putAnalyses([record]);
+  }
+
+  async putAnalyses(records: readonly AnalysisRecord[]): Promise<void> {
+    await this.ensureInitialized();
+    if (records.length === 0) return;
+    await putAnalysisRows(this.requireDb(), records);
+  }
+
+  async deleteAnalysis(fileId: LibraryItemId, modelId: AnalysisModelId): Promise<void> {
+    await this.deleteAnalyses(fileId, [modelId]);
+  }
+
+  async deleteAnalyses(
+    fileId: LibraryItemId,
+    modelIds?: readonly AnalysisModelId[]
+  ): Promise<void> {
+    await this.ensureInitialized();
+    const store = getAnalysesStore(this.requireDb(), 'readwrite');
+    const committed = transactionDone(store.transaction);
+    await deleteAnalysisRows(store, fileId, modelIds);
+    await committed;
   }
 
   async createFile(options: CreateFileOptions): Promise<LibraryFile> {
     await this.ensureInitialized();
-    const { name, content, parentId = null, validation } = options;
+    const { name, content, parentId = ROOT_FOLDER_ID, validation, analyses } = options;
 
     validateSGF(content, validation);
 
     const metadata = extractSGFMetadata(content);
     const timestamp = now();
 
-    const file = await this.addWithUniqueName<LibraryFile>(
+    const file = await addWithUniqueName<LibraryFile>(
+      this.requireDb(),
       parentId,
       ensureSGFExtension(sanitizeFilename(name)),
       uniqueName => ({
@@ -238,10 +269,10 @@ export class IndexedDBStorage implements LibraryStorage {
         parentId,
         createdAt: timestamp,
         updatedAt: timestamp,
-        content,
         metadata,
         size: new Blob([content]).size,
-      })
+      }),
+      { sgf: content, analyses }
     );
 
     // Update parent folder's item count
@@ -254,12 +285,13 @@ export class IndexedDBStorage implements LibraryStorage {
 
   async createFolder(options: CreateFolderOptions): Promise<LibraryFolder> {
     await this.ensureInitialized();
-    const { name, parentId = null } = options;
+    const { name, parentId = ROOT_FOLDER_ID } = options;
 
     // Get existing items in the parent folder for uniqueness check
     const timestamp = now();
 
-    const folder = await this.addWithUniqueName<LibraryFolder>(
+    const folder = await addWithUniqueName<LibraryFolder>(
+      this.requireDb(),
       parentId,
       sanitizeFilename(name),
       uniqueName => ({
@@ -287,25 +319,23 @@ export class IndexedDBStorage implements LibraryStorage {
     options: UpdateFileOptions = {}
   ): Promise<LibraryFile> {
     await this.ensureInitialized();
-    const item = await this.getItem(id);
-    if (!item || item.type !== 'file') {
-      throw new Error('File not found');
-    }
-
     validateSGF(content, options.validation);
 
     const metadata = extractSGFMetadata(content);
+    const size = new Blob([content]).size;
 
-    return this.mutateItem<LibraryFile>(id, current => ({
-      ...(current as LibraryFile),
+    // Prefer `analyses` (multi-model progressive KA split) over a single row.
+    const analyses = options.analyses ?? (options.analysis ? [options.analysis] : []);
+    return replaceFile(
+      this.requireDb(),
+      id,
+      { metadata, size, updatedAt: now() },
       content,
-      metadata,
-      size: new Blob([content]).size,
-      updatedAt: now(),
-    }));
+      analyses
+    );
   }
 
-  async renameItem(options: RenameItemOptions): Promise<LibraryItem> {
+  async renameItem(options: RenameItemOptions): Promise<LibraryItemMeta> {
     await this.ensureInitialized();
     const { itemId, newName } = options;
 
@@ -319,14 +349,14 @@ export class IndexedDBStorage implements LibraryStorage {
     const sanitizedName = sanitizeFilename(newName);
     const uniqueName = makeUniqueName(sanitizedName, siblings, itemId);
 
-    return this.mutateItem(itemId, current => ({
+    return mutateMeta(this.requireDb(), itemId, current => ({
       ...current,
       name: uniqueName,
       updatedAt: now(),
     }));
   }
 
-  async moveItem(options: MoveItemOptions): Promise<LibraryItem> {
+  async moveItem(options: MoveItemOptions): Promise<LibraryItemMeta> {
     await this.ensureInitialized();
     const { itemId, newParentId } = options;
 
@@ -349,7 +379,7 @@ export class IndexedDBStorage implements LibraryStorage {
     const newSiblings = await this.getItems(newParentId);
     const uniqueName = makeUniqueName(item.name, newSiblings, itemId);
 
-    const updatedItem = await this.mutateItem(itemId, current => ({
+    const updatedItem = await mutateMeta(this.requireDb(), itemId, current => ({
       ...current,
       name: uniqueName,
       parentId: newParentId,
@@ -384,10 +414,7 @@ export class IndexedDBStorage implements LibraryStorage {
       }
     }
 
-    const store = this.getStoreFromDb('readwrite');
-    const committed = transactionDone(store.transaction);
-    await idbRequest(store.delete(id));
-    await committed;
+    await removeItem(this.requireDb(), item);
 
     // Update parent folder's item count
     if (parentId) {
@@ -395,14 +422,24 @@ export class IndexedDBStorage implements LibraryStorage {
     }
   }
 
-  async importZip(data: ArrayBuffer): Promise<ImportResult> {
+  async importZip(
+    data: ArrayBuffer,
+    options?: {
+      prepareSgf?: (sgf: string) => Promise<{
+        content: string;
+        analyses?: AnalysisInput[];
+      }>;
+    }
+  ): Promise<ImportResult> {
     await this.ensureInitialized();
-    return importZipToStorage(data, this);
+    return importZipToStorage(data, this, options);
   }
 
-  async exportZip(): Promise<ExportResult> {
+  async exportZip(options?: {
+    readSgf?: (id: LibraryItemId) => Promise<string | null>;
+  }): Promise<ExportResult> {
     await this.ensureInitialized();
-    return exportStorageToZip(this);
+    return exportStorageToZip(this, options);
   }
 
   async getStats(): Promise<LibraryStats> {
@@ -412,9 +449,14 @@ export class IndexedDBStorage implements LibraryStorage {
 
   async clear(): Promise<void> {
     await this.ensureInitialized();
-    const store = this.getStoreFromDb('readwrite');
-    const committed = transactionDone(store.transaction);
-    await idbRequest(store.clear());
+    const { meta, contents, analyses, transaction } = getLibraryStores(
+      this.requireDb(),
+      'readwrite'
+    );
+    const committed = transactionDone(transaction);
+    await idbRequest(meta.clear());
+    await idbRequest(contents.clear());
+    await idbRequest(analyses.clear());
     await committed;
   }
 
@@ -426,7 +468,7 @@ export class IndexedDBStorage implements LibraryStorage {
 
     const children = await this.getItems(folderId);
 
-    await this.mutateItem<LibraryFolder>(folderId, current => ({
+    await mutateMeta<LibraryFolder>(this.requireDb(), folderId, current => ({
       ...(current as LibraryFolder),
       itemCount: children.length,
       updatedAt: now(),
@@ -437,14 +479,15 @@ export class IndexedDBStorage implements LibraryStorage {
     potentialDescendantId: LibraryItemId,
     ancestorId: LibraryItemId
   ): Promise<boolean> {
-    let currentId: LibraryItemId | null = potentialDescendantId;
+    let currentId: LibraryItemId | undefined = potentialDescendantId;
 
+    // ROOT_FOLDER_ID is falsy (`''`), so the walk stops at the library root.
     while (currentId) {
       if (currentId === ancestorId) {
         return true;
       }
       const item = await this.getItem(currentId);
-      currentId = item?.parentId || null;
+      currentId = item?.parentId;
     }
 
     return false;

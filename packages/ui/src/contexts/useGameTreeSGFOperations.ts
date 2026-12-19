@@ -21,7 +21,7 @@ interface UseGameTreeSGFOperationsParams {
   coreLoadSGFAsync: (
     content: string,
     onParsed?: (tree: GameTree<SGFProperty>) => void
-  ) => Promise<void>;
+  ) => Promise<GameTree<SGFProperty>>;
   coreCreateNewGame: (config?: NewGameConfig) => void;
   isTreeDirty: boolean;
   markTreeClean: () => void;
@@ -79,6 +79,13 @@ export function useGameTreeSGFOperations({
     [markTreeClean, analysisCache, updateAnalysisCacheSize]
   );
 
+  // Hydrate / model-switch: treat the live cache as already saved for this
+  // model without clearing tree edits or forcedDirty.
+  const markAnalysisClean = useCallback(() => {
+    updateAnalysisCacheSize();
+    setCleanAnalysisCacheSize(analysisCache.current.size);
+  }, [analysisCache, updateAnalysisCacheSize]);
+
   // Helper: read the analysis a parsed SGF carries into the cache
   const extractAnalysisFromParsed = useCallback(
     (tree: GameTree<SGFProperty>) => {
@@ -122,15 +129,18 @@ export function useGameTreeSGFOperations({
   // Load SGF. The analysis cache and the undo history belong to the game being
   // replaced, so they go only once the new content has parsed: a file that
   // fails leaves the current game with its analysis and its history.
+  // Returns the new tree immediately (before the provider re-renders).
   const loadSGFAsync = useCallback(
-    async (content: string) => {
-      await coreLoadSGFAsync(content, tree => {
+    async (content: string, options?: { extractEmbeddedKa?: boolean }) => {
+      const extractEmbeddedKa = options?.extractEmbeddedKa !== false;
+      const tree = await coreLoadSGFAsync(content, loaded => {
         analysisCache.current.clear();
         clearHistory();
-        extractAnalysisFromParsed(tree);
+        if (extractEmbeddedKa) extractAnalysisFromParsed(loaded);
       });
       setCleanAnalysisCacheSize(analysisCache.current.size);
       setForcedDirty(false);
+      return tree;
     },
     [analysisCache, clearHistory, extractAnalysisFromParsed, coreLoadSGFAsync]
   );
@@ -187,5 +197,6 @@ export function useGameTreeSGFOperations({
     createNewGame,
     isDirty,
     setIsDirty,
+    markAnalysisClean,
   };
 }

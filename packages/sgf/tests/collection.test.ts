@@ -6,9 +6,16 @@
  */
 
 import { describe, test, expect } from 'bun:test';
-import { parse, parseTolerant, replaceFirstGame, stringify } from '../src/index';
+import { firstGameText, parse, parseTolerant, replaceFirstGame, stringify } from '../src/index';
 
 const edited = stringify(parse('(;GM[1]PB[Edited];B[pd];W[dp])'));
+
+describe('firstGameText', () => {
+  test('returns only the first game of a collection', () => {
+    const rest = '\n(;GM[1]PB[Two];B[dd])';
+    expect(firstGameText(`(;GM[1]PB[One];B[aa])${rest}`)).toBe('(;GM[1]PB[One];B[aa])');
+  });
+});
 
 describe('replaceFirstGame', () => {
   test('keeps every other game of the collection, character for character', () => {

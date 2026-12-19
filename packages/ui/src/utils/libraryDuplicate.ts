@@ -6,15 +6,16 @@ import {
   makeUniqueName,
   type LibraryFile,
   type LibraryFolder,
-  type LibraryItem,
+  type LibraryItemMeta,
   type LibraryItemId,
   type LibraryStorage,
 } from '@kaya/game-library';
 import type { DuplicateResult } from '../contexts/library-types';
+import { copyAnalysesForFile } from './libraryAnalyses';
 
 export type DuplicateStorage = Pick<
   LibraryStorage,
-  'getItem' | 'getItems' | 'createFile' | 'createFolder'
+  'getItem' | 'getItems' | 'getSgf' | 'getAnalyses' | 'putAnalyses' | 'createFile' | 'createFolder'
 >;
 
 /** "game.sgf" -> "game (copy).sgf", "Joseki" -> "Joseki (copy)". */
@@ -27,14 +28,15 @@ export const copyName = (name: string): string =>
  * counted and the rest still copied, so a folder is never left half-made. It
  * never throws: every failure is in the result.
  *
- * No destination copies beside the source; `null` is the root. The copy is of
- * the library as it was before the paste: a folder pasted into itself or one
- * of its subfolders does not copy its own copy again.
+ * With no destination, each copy sits beside its source. Pass `ROOT_FOLDER_ID`
+ * (or another folder id) to paste into that folder. The copy is of the library
+ * as it was before the paste: a folder pasted into itself or one of its
+ * subfolders does not copy its own copy again.
  */
 export async function duplicateLibraryItems(
   storage: DuplicateStorage,
   ids: readonly LibraryItemId[],
-  destinationParentId?: LibraryItemId | null
+  destinationParentId?: LibraryItemId
 ): Promise<DuplicateResult> {
   const result: DuplicateResult = { copies: [], failures: [] };
   // Everything this paste wrote. Without it, a folder pasted into itself finds
@@ -49,17 +51,22 @@ export async function duplicateLibraryItems(
       return null;
     }
   };
-  const copyFile = async (file: LibraryFile, name: string, parentId: LibraryItemId | null) => {
+  const copyFile = async (file: LibraryFile, name: string, parentId: LibraryItemId) => {
+    const sgf = await storage.getSgf(file.id);
+    if (sgf == null) {
+      throw new Error(`Missing SGF content for library file ${file.id}`);
+    }
     const copy = await storage.createFile({
       name,
-      content: file.content,
+      content: sgf,
       parentId,
       validation: 'tolerant',
     });
+    await copyAnalysesForFile(storage, file.id, copy.id);
     created.add(copy.id);
     return copy;
   };
-  const createFolder = async (name: string, parentId: LibraryItemId | null) => {
+  const createFolder = async (name: string, parentId: LibraryItemId) => {
     const folder = await storage.createFolder({ name, parentId });
     created.add(folder.id);
     return folder;
@@ -76,7 +83,7 @@ export async function duplicateLibraryItems(
       if (folder) await copyFolderContents(child, folder.id);
     }
   };
-  const duplicate = async (item: LibraryItem): Promise<LibraryItem> => {
+  const duplicate = async (item: LibraryItemMeta): Promise<LibraryItemMeta> => {
     const parentId = destinationParentId === undefined ? item.parentId : destinationParentId;
     const siblings = await storage.getItems(parentId);
     // Beside the original, "(copy)" keeps the two apart. A paste into another

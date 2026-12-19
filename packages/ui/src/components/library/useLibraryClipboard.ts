@@ -53,7 +53,7 @@ export function useLibraryClipboard() {
   }, [clipboard]);
 
   const paste = useCallback(
-    async (parentId: LibraryItemId | null) => {
+    async (parentId: LibraryItemId) => {
       if (!clipboard) return;
       if (clipboard.mode === 'copy') {
         const message = formatDuplicateError(await duplicateItems(clipboard.ids, parentId), t);

@@ -171,7 +171,7 @@ export function useHeaderActions(options?: { onNavigateToBoard?: () => void }) {
       return;
     }
     if (defaultSaveFileName && defaultSaveFileName !== 'game.sgf') {
-      const savedFile = await saveCurrentGame(defaultSaveFileName, null);
+      const savedFile = await saveCurrentGame(defaultSaveFileName);
       if (savedFile) {
         setFileName(savedFile.name);
         showToast(t('toast.savedFileToLibrary', { filename: savedFile.name }), 'success');
@@ -202,7 +202,7 @@ export function useHeaderActions(options?: { onNavigateToBoard?: () => void }) {
   }, [handleSaveWithFileName, defaultSaveFileName]);
 
   const handleSaveToLibrary = useCallback(
-    async (name: string, folderId: string | null) => {
+    async (name: string, folderId: string) => {
       const savedFile = await saveCurrentGame(name, folderId);
       if (savedFile) {
         setFileName(savedFile.name);

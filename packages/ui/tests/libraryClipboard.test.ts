@@ -1,10 +1,11 @@
 import { describe, test, expect } from 'bun:test';
+import { ROOT_FOLDER_ID } from '@kaya/game-library';
 import { pasteParentId, topLevelIds } from '../src/utils/libraryClipboard';
 
 const items = [
-  { id: 'folder', parentId: null },
+  { id: 'folder', parentId: ROOT_FOLDER_ID },
   { id: 'file', parentId: 'folder' },
-  { id: 'other', parentId: null },
+  { id: 'other', parentId: ROOT_FOLDER_ID },
 ];
 
 describe('topLevelIds', () => {
@@ -16,8 +17,10 @@ describe('topLevelIds', () => {
 
 describe('pasteParentId', () => {
   test('pastes into a folder, beside a file, or at the root', () => {
-    expect(pasteParentId({ id: 'folder', type: 'folder', parentId: null })).toBe('folder');
+    expect(pasteParentId({ id: 'folder', type: 'folder', parentId: ROOT_FOLDER_ID })).toBe(
+      'folder'
+    );
     expect(pasteParentId({ id: 'file', type: 'file', parentId: 'folder' })).toBe('folder');
-    expect(pasteParentId(null)).toBeNull();
+    expect(pasteParentId(null)).toBe(ROOT_FOLDER_ID);
   });
 });
