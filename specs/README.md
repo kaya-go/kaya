@@ -78,7 +78,7 @@ link forward to the replacement. Don't delete history.
 | 2026-11-20 | [Native search: aborts kept, lock recovers](2026-11-20-native-search-abort-and-lock.md)                     | shipped    |
 | 2026-11-20 | [SGF loading: what a file holds reaches the board](2026-11-20-sgf-loading-defects.md)                       | shipped    |
 | 2026-11-20 | [Move probability is the prior; shared cache not evicted](2026-11-20-probability-prior-and-shared-cache.md) | shipped    |
-| 2026-11-20 | [Library drag e2e: hold until the drop hover lands](2026-11-20-library-drag-e2e-pending-hover.md)           | shipped    |
+| 2026-11-20 | [Library drag e2e: hold until the drop hover lands](2026-11-20-library-drag-e2e-pending-hover.md)           | superseded |
 | 2026-11-20 | [ORT files under `wasm/<version>/`, and a service worker per build](2026-11-20-ort-wasm-versioned-path.md)  | shipped    |
 | 2026-11-20 | [Library: a change made before the database opens is listed](2026-11-20-library-refresh-before-open.md)     | shipped    |
 | 2026-11-20 | [One analysis board size, from the game's dimensions](2026-11-20-analysis-board-size.md)                    | shipped    |
@@ -101,3 +101,4 @@ link forward to the replacement. Don't delete history.
 | 2026-12-05 | [Linux desktop says it runs on the CPU, and what a Linux GPU would take](2026-12-05-linux-native-gpu.md)    | shipped    |
 | 2026-12-05 | [Linux x86_64 reaches the GPU through WebGPU on Dawn](2026-12-05-linux-webgpu-ep.md)                        | shipped    |
 | 2026-12-10 | [Library IndexedDB refactor](2026-12-10-library-db-refactor.md)                                             | reference  |
+| 2027-01-02 | [Library tree: react-arborist 5 drags with the pointer](2027-01-02-library-tree-arborist-5.md)              | shipped    |

@@ -23,6 +23,7 @@ import { LIBRARY_SELECTION_LOCK, useLibraryTreeBinding } from './useLibraryTreeB
 import { useLibraryTreeSize } from './useLibraryTreeSize';
 import { useLibraryClipboard } from './useLibraryClipboard';
 import { useLibraryTreeKeys } from './useLibraryTreeKeys';
+import { useLibraryTreeSensors } from './useLibraryTreeSensors';
 import './LibraryPanel.css';
 import './LibraryPanelTree.css';
 import './LibraryPanelOverlays.css';
@@ -69,7 +70,7 @@ export function LibraryPanel({ collapsed = false, onCollapseChange }: LibraryPan
   });
 
   const actions = useLibraryActions(treeRef);
-  const clipboard = useLibraryClipboard();
+  const clipboard = useLibraryClipboard(treeRef);
   const { canPaste, cutIds, copy, cut, paste } = clipboard;
   const { onKeyDownCapture, onKeyDown, onPaste } = useLibraryTreeKeys(
     treeRef,
@@ -122,6 +123,7 @@ export function LibraryPanel({ collapsed = false, onCollapseChange }: LibraryPan
   );
 
   const { contentRef, treeHeight, treeWidth } = useLibraryTreeSize(!collapsed);
+  const sensors = useLibraryTreeSensors();
 
   const treeData = useMemo(() => buildLibraryTree(items), [items]);
 
@@ -218,6 +220,7 @@ export function LibraryPanel({ collapsed = false, onCollapseChange }: LibraryPan
                 onRename={handleTreeRename}
                 onMove={handleTreeMove}
                 disableDrag={false}
+                sensors={sensors}
                 disableDrop={args => {
                   if (!args.parentNode) return false;
                   const treeNode = args.parentNode.data;

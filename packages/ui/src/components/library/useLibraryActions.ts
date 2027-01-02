@@ -103,9 +103,9 @@ export function useLibraryActions(treeRef: RefObject<TreeApi<TreeNode> | null>) 
   );
 
   // Close the context menu on a pointer press or wheel outside it, or on Escape.
-  // pointerdown precedes any drag, so react-arborist's HTML5 DnD (which fires no
-  // click) closes it too; wheel keeps the fixed-position menu from floating over
-  // another row once the tree scrolls.
+  // pointerdown precedes any drag, and a drag ends without a click, so a click
+  // listener would leave the menu open; wheel keeps the fixed-position menu from
+  // floating over another row once the tree scrolls.
   const isContextMenuOpen = contextMenu !== null;
   useEffect(() => {
     if (!isContextMenuOpen) return;
@@ -245,8 +245,9 @@ export function useLibraryActions(treeRef: RefObject<TreeApi<TreeNode> | null>) 
     setNewFolderParent(ROOT_FOLDER_ID);
   }, [newFolderName, newFolderParent, createFolder]);
 
-  // node.edit() sets the tree's editing id. canDrag is false while that is set,
-  // so a drag inside the rename field selects text instead of moving the row.
+  // node.edit() sets the tree's editing id. The row does not start a drag while
+  // that is set, so a drag inside the rename field selects text instead of moving
+  // the row.
   const startRename = useCallback(
     (item: LibraryItemMeta) => {
       setContextMenu(null);
