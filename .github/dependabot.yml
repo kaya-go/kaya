@@ -1,7 +1,7 @@
 version: 2
 updates:
-  # JavaScript/Bun dependencies
-  - package-ecosystem: 'npm'
+  # JavaScript dependencies (the only lockfile is bun.lock, which the npm ecosystem refuses)
+  - package-ecosystem: 'bun'
     directory: '/'
     schedule:
       interval: 'monthly'
