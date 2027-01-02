@@ -2,6 +2,26 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.6.1] - 2027-01-02
+
+Kaya moves to Tauri 2.13 and up-to-date libraries. Dragging a game from the library over the board no longer offers to load it by mistake, and a drop made while a long list scrolls is no longer lost.
+
+### <!-- 6 -->🧪 Testing
+
+- *(e2e)* Load the page once in the library tests ([#277](https://github.com/kaya-go/kaya/issues/277)) by @hadim
+
+### <!-- 7 -->⚙️ Miscellaneous Tasks
+
+- *(ci)* Bump amannn/action-semantic-pull-request from 6.1.4 to 6.1.5 ([#268](https://github.com/kaya-go/kaya/issues/268)) by @dependabot[bot]
+
+- *(ci)* Point dependabot at the bun ecosystem ([#271](https://github.com/kaya-go/kaya/issues/271)) by @hadim
+
+### 🙏 Contributors
+
+- @hadim
+- @dependabot[bot]
+- @github-actions[bot]
+
 ## [0.6.0] - 2026-12-19
 
 The library now keeps a separate analysis for each AI model, so switching models no longer loses earlier results, and large libraries list faster because games are only read when you open them. Your library is converted the first time you open this version; older versions of Kaya cannot open it afterwards.
@@ -10,10 +30,14 @@ The library now keeps a separate analysis for each AI model, so switching models
 
 - *(game-library)* Split IndexedDB into meta, contents, and analyses stores ([#266](https://github.com/kaya-go/kaya/issues/266)) by @xifeiwu
 
+### <!-- 7 -->⚙️ Miscellaneous Tasks
+
+- Release v0.6.0 ([447265f](https://github.com/kaya-go/kaya/commit/447265f57f586a7c1cac9b955511a65e5fde47f8)) by @github-actions[bot]
+
 ### 🙏 Contributors
 
-- @xifeiwu
 - @github-actions[bot]
+- @xifeiwu
 
 ## [0.5.2] - 2026-12-05
 

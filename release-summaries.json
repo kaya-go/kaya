@@ -1,4 +1,5 @@
 {
+  "0.6.1": "Kaya moves to Tauri 2.13 and up-to-date libraries. Dragging a game from the library over the board no longer offers to load it by mistake, and a drop made while a long list scrolls is no longer lost.",
   "0.6.0": "The library now keeps a separate analysis for each AI model, so switching models no longer loses earlier results, and large libraries list faster because games are only read when you open them. Your library is converted the first time you open this version; older versions of Kaya cannot open it afterwards.",
   "0.5.2": "On Linux x86_64, the desktop app now runs AI analysis on the GPU through Vulkan, with the usual NVIDIA, AMD or Intel driver, and stays on the CPU where no GPU is available. The library gets cut, copy and paste, and Shift or Ctrl/Cmd selects several files as in a file manager.",
   "0.5.1": "Sound works again in the desktop app on macOS when Bluetooth headphones are the audio output.",
