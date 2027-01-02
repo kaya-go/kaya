@@ -97,7 +97,9 @@ export function useLibraryTreeBinding({
     if (!tree) return;
     revealedFileIdRef.current = loadedFileId;
     tree.openParents(loadedFileId);
-    void tree.scrollTo(loadedFileId);
+    tree.scrollTo(loadedFileId).catch((error: unknown) => {
+      console.error('Failed to scroll to the open library file:', error);
+    });
   }, [collapsed, items, loadedFileId]);
 
   // The tree opens and closes on its own (a drop into a folder, arrow keys).

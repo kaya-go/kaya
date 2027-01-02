@@ -168,8 +168,11 @@
   transform: rotate(90deg);
 }
 
-/* Drag preview */
+/* Drag preview. LibraryTreeNode places it beside the pointer. */
 .library-drag-preview {
+  position: absolute;
+  transform: translateY(-50%);
+  pointer-events: none;
   padding: 6px 12px;
   background: var(--bg-secondary, #1a1a1a);
   border: 1px solid var(--accent-color, #3b82f6);

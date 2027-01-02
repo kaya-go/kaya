@@ -4,7 +4,7 @@
  * A collapsible panel for managing the game library.
  */
 
-import React, { useCallback, useRef, useMemo } from 'react';
+import React, { useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Tree } from 'react-arborist';
@@ -121,7 +121,6 @@ export function LibraryPanel({ collapsed = false, onCollapseChange }: LibraryPan
     [renameItem]
   );
 
-  const panelRef = useRef<HTMLDivElement>(null);
   const { contentRef, treeHeight, treeWidth } = useLibraryTreeSize(!collapsed);
 
   const treeData = useMemo(() => buildLibraryTree(items), [items]);
@@ -138,7 +137,6 @@ export function LibraryPanel({ collapsed = false, onCollapseChange }: LibraryPan
 
   return (
     <div
-      ref={panelRef}
       className="library-panel"
       onDrop={handleDrop}
       onDragOver={handleDragOver}
@@ -226,7 +224,6 @@ export function LibraryPanel({ collapsed = false, onCollapseChange }: LibraryPan
                   if (!treeNode || !treeNode.data) return true;
                   return treeNode.data.type !== 'folder';
                 }}
-                dndRootElement={panelRef.current}
                 renderDragPreview={DragPreview}
               >
                 {LibraryTreeNodeRenderer}

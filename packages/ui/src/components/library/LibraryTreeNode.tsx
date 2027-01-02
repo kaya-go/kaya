@@ -9,7 +9,8 @@
  * LibraryTreeNodeContext.
  */
 
-import React, { createContext, useContext, useMemo, useRef } from 'react';
+import React, { createContext, useContext, useMemo, useRef, useState } from 'react';
+import { useDndContext } from '@dnd-kit/core';
 import type { NodeRendererProps, DragPreviewProps } from 'react-arborist';
 import { useTranslation } from 'react-i18next';
 import { LuFolder, LuFile, LuChevronRight, LuFolderOpen } from 'react-icons/lu';
@@ -27,22 +28,21 @@ export interface TreeNode {
   data: LibraryItemMeta;
 }
 
-export const DragPreview: React.FC<DragPreviewProps> = ({ mouse, isDragging, dragIds }) => {
+/**
+ * Label beside the pointer during a drag.
+ *
+ * dnd-kit renders it in an overlay the size and place of the dragged row, which
+ * then follows the pointer. The point where the row was grabbed is therefore
+ * where the pointer stays inside that overlay. It is read once: the rect of the
+ * row changes when the list scrolls, the overlay does not.
+ */
+export const DragPreview: React.FC<DragPreviewProps> = ({ dragIds }) => {
   const { t } = useTranslation();
-  if (!isDragging || !mouse) return null;
+  const { activatorEvent, activeNodeRect } = useDndContext();
+  const [grab] = useState(() => grabPoint(activatorEvent, activeNodeRect));
 
   return (
-    <div
-      className="library-drag-preview"
-      style={{
-        position: 'fixed',
-        left: mouse.x + 8,
-        top: mouse.y - 8,
-        pointerEvents: 'none',
-        zIndex: 9999,
-        transform: 'translateY(-50%)',
-      }}
-    >
+    <div className="library-drag-preview" style={{ left: grab.x + 8, top: grab.y - 8 }}>
       📄{' '}
       {dragIds.length === 1
         ? t('library.movingItem')
@@ -50,6 +50,15 @@ export const DragPreview: React.FC<DragPreviewProps> = ({ mouse, isDragging, dra
     </div>
   );
 };
+
+/** Where the row was pressed, from its top-left corner. */
+function grabPoint(
+  event: Event | null,
+  rowRect: { left: number; top: number } | null
+): { x: number; y: number } {
+  if (!(event instanceof MouseEvent) || !rowRect) return { x: 0, y: 0 };
+  return { x: event.clientX - rowRect.left, y: event.clientY - rowRect.top };
+}
 
 interface LibraryTreeNodeContextValue {
   handleContextMenu: (e: React.MouseEvent, item: LibraryItemMeta) => void;
