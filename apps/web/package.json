@@ -12,25 +12,25 @@
     "lint": "eslint src --ext ts,tsx"
   },
   "dependencies": {
-    "@dagrejs/dagre": "^3.1.3",
-    "@dagrejs/graphlib": "^4.0.7",
+    "@dagrejs/dagre": "^3.1.5",
+    "@dagrejs/graphlib": "^4.1.0",
     "@kaya/gametree": "workspace:*",
     "@kaya/goboard": "workspace:*",
     "@kaya/sgf": "workspace:*",
     "@kaya/shudan": "workspace:*",
     "@kaya/ui": "workspace:*",
-    "i18next": "^27.2.2",
+    "i18next": "^27.2.17",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-i18next": "^18.0.3",
+    "react-i18next": "^18.0.6",
     "react-icons": "^5.7.0"
   },
   "devDependencies": {
-    "@rsbuild/core": "^2.3.3",
-    "@rsbuild/plugin-react": "^2.1.1",
-    "@types/node": "^26.6.6",
-    "@types/react": "^19.3.0",
+    "@rsbuild/core": "^2.4.0",
+    "@rsbuild/plugin-react": "^2.1.2",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
-    "typescript": "^7.0.2"
+    "typescript": "^7.1.2"
   }
 }
