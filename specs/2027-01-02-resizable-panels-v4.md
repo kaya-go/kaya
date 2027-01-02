@@ -35,7 +35,11 @@ Panel rectangles match version 3 within 3px in the same browser: defaults,
 every collapse combination, drags, min and max sizes, reloads. What differs:
 
 - An arrow key on a handle reached with Tab moves it by 5% (was 10%).
-- With Game Info collapsed and the two other sections open, the top edge of the
-  Comment panel can also be dragged, like the handle above the collapsed bar.
+- With Game Info collapsed and the two other sections open, a second drag zone
+  appears: a 16px band centred on the top edge of the Comment panel, so it covers
+  the bottom 8px of the collapsed bar. It has no handle (no highlight, none of
+  the drag styles). A click there still reopens Game Info; a press that moves
+  resizes. The library adds it whenever something other than a handle also sits
+  between two panels, and has no option to turn it off.
 - Sections follow the pointer exactly; before, the handles and collapsed bars
   made them lag by a few pixels over a long drag.
