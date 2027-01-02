@@ -2,15 +2,21 @@
  * A library file keeps one analysis per model, across saving, opening another
  * game and switching models
  *
- * The models are not networks: the library keys an analysis by the name of the
- * selected model, and the engine failing to load it is not what is tested. The
- * analysis comes from the files, as it does from an earlier session.
+ * The models are not networks: the library keys an analysis by the storage id
+ * of the selected model, and the engine failing to load it is not what is
+ * tested. The analysis comes from the files, as it does from an earlier session.
  */
 
+import { createHash } from 'node:crypto';
 import { test, expect, type Page } from '@playwright/test';
 
 test.setTimeout(20000);
 test.use({ locale: 'en-US' });
+
+/** Storage id of the upload `selectModel` stores for `name`. */
+function uploadedModelId(name: string): string {
+  return createHash('sha256').update(`bytes of ${name}`).digest('base64url');
+}
 
 /** An analysed game: the root and two moves. `mid` names the model, if any. */
 function analysedGame(mid?: string): string {
@@ -101,7 +107,9 @@ test('a save stores the analysis under its model, and each model finds its own',
   await open(page, 'analysed.sgf');
   await expect(winRateLine(page)).toHaveAttribute('d', THREE_POINTS);
   await page.keyboard.press('ControlOrMeta+s');
-  await expect.poll(() => stored(page)).toEqual({ inText: 0, byModel: { 'net-a.onnx': 3 } });
+  await expect
+    .poll(() => stored(page))
+    .toEqual({ inText: 0, byModel: { [uploadedModelId('net-a')]: 3 } });
 
   await open(page, 'other.sgf');
   await expect(winRateLine(page)).not.toHaveAttribute('d', THREE_POINTS);
@@ -114,7 +122,10 @@ test('a save stores the analysis under its model, and each model finds its own',
   await page.keyboard.press('ControlOrMeta+s');
   await expect
     .poll(() => stored(page))
-    .toEqual({ inText: 0, byModel: { 'net-a.onnx': 3, 'net-b.onnx': 0 } });
+    .toEqual({
+      inText: 0,
+      byModel: { [uploadedModelId('net-a')]: 3, [uploadedModelId('net-b')]: 0 },
+    });
 
   await selectModel(page, 'net-a');
   await expect(winRateLine(page)).toHaveAttribute('d', THREE_POINTS);
@@ -132,5 +143,8 @@ test('a game opened before its model is there keeps the analysis when saved', as
   // The save replaces the model's row with what the editor holds.
   await page.keyboard.press('ControlOrMeta+s');
   await expect(page.locator('.toast', { hasText: 'Saved to library' })).toBeVisible();
-  expect(await stored(page)).toEqual({ inText: 0, byModel: { 'net-a.onnx': 3 } });
+  expect(await stored(page)).toEqual({
+    inText: 0,
+    byModel: { [uploadedModelId('net-a')]: 3 },
+  });
 });

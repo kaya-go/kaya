@@ -14,7 +14,7 @@ use crate::onnx_engine;
 static MODEL_UPLOAD_PATH: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 /// Validate that a model_id is a plain file name: `[A-Za-z0-9._-]`, no `..`.
-/// The frontend builds ids from `[A-Za-z0-9_-]` (`modelCacheIdFromStorageId`).
+/// The frontend builds ids from `[A-Za-z0-9_-]` (`toDiskId`).
 fn sanitize_model_id(model_id: &str) -> Result<(), String> {
     let allowed = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-');
     if model_id.is_empty() || model_id.contains("..") || !model_id.chars().all(allowed) {

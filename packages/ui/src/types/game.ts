@@ -103,7 +103,7 @@ export interface GameSettings {
 
 export interface AIModel extends Pick<
   StoredModelMetadata,
-  'id' | 'name' | 'quantization' | 'date' | 'size'
+  'id' | 'name' | 'quantization' | 'date' | 'size' | 'hash' | 'displayName' | 'isUserModel'
 > {
   /**
    * Model payload or a lazy-load key:
@@ -113,7 +113,7 @@ export interface AIModel extends Pick<
   data: File | ArrayBuffer | string;
 }
 
-/** Runtime library row: persisted metadata plus download progress. */
+/** Runtime model-library entry: persisted metadata plus download progress. */
 export interface AIModelEntry extends StoredModelMetadata {
   /** Whether the model is downloaded and available locally */
   isDownloaded: boolean;

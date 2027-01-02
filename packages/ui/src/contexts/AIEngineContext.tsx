@@ -27,10 +27,10 @@ import { useGameTreeSelector } from './GameTreeContext';
 import type { GameTreeContextValue } from '../types/game';
 import { useToast } from '../components/ui/Toast';
 import type { ModelQuantization } from '../services/modelStorage';
+import { toDiskId } from '../services/modelIds';
 import {
-  getTauriCachedModelPath,
+  getTauriDiskModelPath,
   loadModelBuffer,
-  modelCacheIdFromStorageId,
   modelIdFromName,
   resolveWasmPath,
 } from './ai/engineLoader';
@@ -241,9 +241,7 @@ export const AIEngineProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           // the mismatch check below stays quiet unless the model recorded one.
           const quant = customAIModel.quantization ?? 'fp32';
           const modelId =
-            typeof modelData === 'string'
-              ? modelCacheIdFromStorageId(modelData)
-              : modelIdFromName(modelName);
+            typeof modelData === 'string' ? toDiskId(modelData) : modelIdFromName(modelName);
 
           setStatus({
             phase: 'loading-model',
@@ -251,7 +249,7 @@ export const AIEngineProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             quantization: quant,
           });
 
-          const modelPath = isTauri ? await getTauriCachedModelPath(modelData) : null;
+          const modelPath = isTauri ? await getTauriDiskModelPath(modelData) : null;
           const needsModelBuffer = chain.some(
             backend => backend === 'webgpu' || backend === 'wasm'
           );

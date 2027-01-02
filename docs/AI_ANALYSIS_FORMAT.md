@@ -7,7 +7,9 @@ Kaya stores AI analysis data in SGF files using a custom property `KA` (Kaya Ana
 - **Property**: `KA`
 - **Value**: One or more compressed JSON strings (SGF multi-value). Each value
   is one model’s result at that node; `mid` identifies the model
-  (`name.quant.onnx`). Legacy files may omit `mid`.
+  (the storage id: predefined `{name}.{quant}.onnx`, user upload
+  SHA-256 of the file, base64url). Older files may use `{displayName}-{hash12}`
+  or `name.quant.onnx` for an upload, or omit `mid`.
 - **Location**: The property is attached to the node for which the analysis was performed.
 
 In the library IndexedDB, analysis lives in the `analyses` store, one row per

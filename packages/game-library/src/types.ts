@@ -7,7 +7,10 @@
 /** Unique identifier for library items */
 export type LibraryItemId = string;
 
-/** Stable id for which network produced an analysis (`name.quant.onnx`). */
+/**
+ * Stable id for which network produced an analysis: the storage id
+ * (predefined `{name}.{quant}.onnx`, user upload SHA-256 base64url).
+ */
 export type AnalysisModelId = string;
 
 /**

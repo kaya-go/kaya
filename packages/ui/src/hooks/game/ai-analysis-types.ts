@@ -3,6 +3,7 @@ import { MAX_VISITS } from '../../components/ai/mcts-visits-presets';
 import { Vertex } from '@kaya/goboard';
 import { isTauriApp } from '@kaya/platform';
 import type { ModelQuantization, StoredModelMetadata } from '../../services/modelStorage';
+import { NETWORK_KATA1_B28C512NBT, predefinedModelId } from '../../services/modelIds';
 
 const AI_SETTINGS_STORAGE_KEY = 'kaya-ai-settings';
 
@@ -58,11 +59,12 @@ export interface QuantizationVariant {
 // Base model definitions - exported for UI components.
 // Single canonical model — picked at refactor 2026-05-04. The previously
 // shipped "strongest" variant (kata1-b28c512nbt-adam-s11165M) is no longer
-// listed. Stored `katago-strongest-*` selections are migrated to
-// `katago-latest-*`. recommended/isDefault still point at this network.
+// listed. Stored `katago-strongest-*` and `katago-latest-*` selections are
+// migrated to `{name}.{quantization}.onnx`. recommended/isDefault still
+// point at this network.
 export const BASE_MODELS: BaseModelDefinition[] = [
   {
-    name: 'kata1-b28c512nbt-s12043015936-d5616446734',
+    name: NETWORK_KATA1_B28C512NBT,
     displayName: 'kata1-b28c512nbt-s12043M',
     descriptionKey: 'aiConfig.latestCheckpointDescription',
     recommended: true,
@@ -101,13 +103,14 @@ export const QUANTIZATION_OPTIONS: QuantizationVariant[] = [
 ];
 
 // Storage id for one precision of the canonical network.
-// `katago-latest`, `katago-latest-fp16`, `katago-latest-quant`.
+// `{network}.fp32.onnx`, `{network}.fp16.onnx`, `{network}.uint8.onnx`.
+// Older installs still have `katago-latest*` keys; lookups go through
+// `lookupIds`.
 export function getModelId(quantization: ModelQuantization): string {
-  const suffix = quantization === 'fp32' ? '' : quantization === 'fp16' ? '-fp16' : '-quant';
-  return `katago-latest${suffix}`;
+  return predefinedModelId(quantization);
 }
 
-// One catalog row per precision. `name` is the KataGo network name so it
+// One predefined metadata entry per precision. `name` is the KataGo network name so it
 // lines up with katagotraining.org; `displayName` is the short label, with a
 // precision suffix on fp16 / uint8. Which precision to prefer is a property
 // of the host, decided at runtime (`useAutoPick` / `pickQuantization`).

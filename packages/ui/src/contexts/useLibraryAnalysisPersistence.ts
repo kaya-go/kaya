@@ -25,15 +25,17 @@ import {
   stringify as stringifySGF,
   withUtf8Charset,
 } from '@kaya/sgf';
-import { useGameTreeSelector } from './selectors/useGameTreeSelector';
+import { useGameTreeGetter, useGameTreeSelector } from './selectors/useGameTreeSelector';
 import {
   analysisCacheToInput,
+  analysisModelLookupIds,
   hydrateAnalysisCacheForModel,
-  resolveAnalysisModelId,
+  legacyAnalysisModelIds,
 } from '../utils/libraryAnalyses';
+import { canonicalId } from '../services/modelIds';
 import { extractAnalysesFromSgf } from '../utils/librarySgfAnalyses';
 import { extractAnalysisFromTree, stripKaFromNode } from '../utils/sgfAnalysis';
-import type { SGFProperty } from '../types/game';
+import type { GameTreeContextValue, SGFProperty } from '../types/game';
 
 /**
  * The hydrate filling the live cache from the library, at most one at a time.
@@ -45,29 +47,34 @@ export interface AnalysisHydration {
   pending: Promise<void>;
 }
 
+function analysisModelFromContext(ctx: GameTreeContextValue): {
+  id: string;
+  lookupIds: string[];
+  replaceLegacyModelIds: string[];
+} | null {
+  const selected = ctx.selectedModelId
+    ? ctx.modelLibrary.find(m => m.id === ctx.selectedModelId)
+    : undefined;
+  const model = selected ?? ctx.customAIModel;
+  if (!model?.id) return null;
+  return {
+    id: canonicalId(model),
+    lookupIds: analysisModelLookupIds(model),
+    replaceLegacyModelIds: legacyAnalysisModelIds(model),
+  };
+}
+
+/** Canonical storage id of the selected model; a string so the selector stays stable. */
 function useCurrentAnalysisModelId(): string | null {
-  return useGameTreeSelector(ctx => {
-    const selected = ctx.selectedModelId
-      ? ctx.modelLibrary.find(m => m.id === ctx.selectedModelId)
-      : undefined;
-    const fromSelected = selected
-      ? resolveAnalysisModelId({
-          name: selected.name,
-          quantization: selected.quantization,
-        })
-      : null;
-    if (fromSelected) return fromSelected;
-    return resolveAnalysisModelId({
-      name: ctx.customAIModel?.name,
-      quantization: ctx.customAIModel?.quantization,
-    });
-  });
+  return useGameTreeSelector(ctx => analysisModelFromContext(ctx)?.id ?? null);
 }
 
 type LibraryGamePersist = {
   plain: string;
   /** Present when analysis persistence is on; storage stamps `fileId`. */
   analysis?: AnalysisInput;
+  /** Alias analysis keys to drop after the current model row is written. */
+  replaceLegacyModelIds?: string[];
 };
 
 /**
@@ -81,6 +88,7 @@ type LibraryGamePersist = {
  */
 export function usePersistLibraryGame() {
   const modelId = useCurrentAnalysisModelId();
+  const getGameTree = useGameTreeGetter();
   const { gameTree, rootId, analysisCache, aiSettings } = useGameTreeSelector(ctx => ({
     gameTree: ctx.gameTree,
     rootId: ctx.rootId,
@@ -93,14 +101,19 @@ export function usePersistLibraryGame() {
     const rootNode = gameTree.get(rootId);
     if (!rootNode) return null;
 
-    if (!aiSettings.saveAnalysisToSgf || !modelId) {
+    const modelIdInfo = analysisModelFromContext(getGameTree());
+    if (!aiSettings.saveAnalysisToSgf || !modelId || !modelIdInfo) {
       // Preserve KA still on the nodes — not migrating into `analyses`.
       return { plain: stringifySGF([withUtf8Charset(rootNode)]) };
     }
     const plain = stringifySGF([withUtf8Charset(stripKaFromNode(rootNode))]);
-    const analysis = await analysisCacheToInput(modelId, analysisCache.current);
-    return { plain, analysis };
-  }, [aiSettings.saveAnalysisToSgf, analysisCache, gameTree, modelId, rootId]);
+    const analysis = await analysisCacheToInput(modelIdInfo.id, analysisCache.current);
+    return {
+      plain,
+      analysis,
+      replaceLegacyModelIds: modelIdInfo.replaceLegacyModelIds,
+    };
+  }, [aiSettings.saveAnalysisToSgf, analysisCache, gameTree, getGameTree, modelId, rootId]);
 }
 
 /**
@@ -113,7 +126,7 @@ export function usePersistLibraryGame() {
  * re-point `cleanTreeRef` at a stale tree and mark the open file dirty.
  */
 export function useApplyLibraryAnalysisOnOpen() {
-  const modelId = useCurrentAnalysisModelId();
+  const getGameTree = useGameTreeGetter();
   const { analysisCache, aiSettings, markAnalysisClean } = useGameTreeSelector(ctx => ({
     analysisCache: ctx.analysisCache,
     aiSettings: ctx.aiSettings,
@@ -145,18 +158,21 @@ export function useApplyLibraryAnalysisOnOpen() {
         }
         // Also after KA: an import moves labeled values to the store and leaves
         // unlabeled ones in the text, and a save replaces the whole row.
-        if (modelId) {
+        const modelIdInfo = analysisModelFromContext(getGameTree());
+        if (modelIdInfo) {
           const n = await hydrateAnalysisCacheForModel(
             getLibraryStorage(),
             fileId,
-            modelId,
+            modelIdInfo.lookupIds,
             tree,
             analysisCache.current,
             gameInfo,
             komi,
             isStale
           );
-          if (n > 0) console.log(`[Library] Hydrated ${n} analysed positions for model ${modelId}`);
+          if (n > 0) {
+            console.log(`[Library] Hydrated ${n} analysed positions for model ${modelIdInfo.id}`);
+          }
         }
       } catch (err) {
         console.warn('[Library] Failed to load analysis:', err);
@@ -166,7 +182,7 @@ export function useApplyLibraryAnalysisOnOpen() {
       // Analysis baseline only — loadSGFAsync already marked the tree clean.
       markAnalysisClean();
     },
-    [aiSettings.saveAnalysisToSgf, analysisCache, markAnalysisClean, modelId]
+    [aiSettings.saveAnalysisToSgf, analysisCache, getGameTree, markAnalysisClean]
   );
 }
 
@@ -177,7 +193,8 @@ export function useApplyLibraryAnalysisOnOpen() {
 export async function analysesFromLegacyKaContents(
   fileId: LibraryItemId,
   storedSgf: string,
-  current: AnalysisInput | undefined
+  current: AnalysisInput | undefined,
+  replaceLegacyModelIds: readonly string[] = []
 ): Promise<AnalysisInput[]> {
   const { records } = await extractAnalysesFromSgf(fileId, storedSgf);
   const byModel = new Map<string, AnalysisInput>();
@@ -186,6 +203,9 @@ export async function analysesFromLegacyKaContents(
     byModel.set(input.modelId, input);
   }
   if (current) {
+    // The live cache is the current model: drop alias keys so a later save
+    // does not keep both the legacy `mid` and the canonical storage id.
+    for (const id of replaceLegacyModelIds) byModel.delete(id);
     byModel.set(current.modelId, current);
   }
   return [...byModel.values()];

@@ -92,7 +92,7 @@ export function useLibraryOpenGame({
     await hydrationRef.current.pending;
     const persisted = await persistLibraryGame();
     if (!persisted) return false;
-    const { plain, analysis } = persisted;
+    const { plain, analysis, replaceLegacyModelIds } = persisted;
 
     const storage = getLibraryStorage();
 
@@ -113,7 +113,12 @@ export function useLibraryOpenGame({
     // KA, write every mid bucket into `analyses` (live cache overlays the
     // current model). Later games in a collection are left as stored.
     if (sgfContainsKa(stored) && analysis) {
-      const analyses = await analysesFromLegacyKaContents(loadedFileId, stored, analysis);
+      const analyses = await analysesFromLegacyKaContents(
+        loadedFileId,
+        stored,
+        analysis,
+        replaceLegacyModelIds
+      );
       await storage.updateFile(loadedFileId, merged, {
         validation: 'tolerant',
         analyses,
@@ -123,6 +128,10 @@ export function useLibraryOpenGame({
         validation: 'tolerant',
         analysis,
       });
+    }
+    // Drop alias rows so the next export does not embed both mids.
+    if (replaceLegacyModelIds && replaceLegacyModelIds.length > 0) {
+      await storage.deleteAnalyses(loadedFileId, replaceLegacyModelIds);
     }
     await refresh();
     onSaveComplete?.();

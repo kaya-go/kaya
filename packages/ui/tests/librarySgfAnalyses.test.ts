@@ -127,6 +127,28 @@ describe('hydrateAnalysisCacheForModel', () => {
     expect(cache.size).toBe(3);
   });
 
+  test('fills from an alias row when the current model id has none', async () => {
+    const tree = loadTree('(;GM[1]SZ[9]KM[6.5];B[ee];W[cc])');
+    const input = await analysisCacheToInput('a.onnx', analysed(tree));
+    const cache = new Map<string, AnalysisResult>();
+    const storage = {
+      getAnalysis: async (_fileId: string, modelId: string) =>
+        modelId === 'a.onnx' ? { ...input, fileId: 'f1' } : null,
+    };
+    expect(
+      await hydrateAnalysisCacheForModel(
+        storage,
+        'f1',
+        ['net-a-abc', 'a.onnx'],
+        tree,
+        cache,
+        INFO,
+        6.5
+      )
+    ).toBe(3);
+    expect(cache.size).toBe(3);
+  });
+
   test('writes nothing when another game is opened while it hashes', async () => {
     const { tree, storage } = await storedRow();
     const cache = new Map<string, AnalysisResult>();

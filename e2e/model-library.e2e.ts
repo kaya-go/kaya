@@ -81,7 +81,7 @@ test.describe('AI model library', () => {
     await expect(customModels(page).first()).toContainText('Dropped.FP32');
   });
 
-  test('a stored row whose bytes are gone does not pass for the copy already stored', async ({
+  test('stored metadata whose bytes are gone does not pass for the copy already stored', async ({
     page,
   }) => {
     const content = 'evicted network';

@@ -16,7 +16,8 @@ import type { LibraryItemId } from '@kaya/game-library';
 import { useAIEngine } from './AIEngineContext';
 import { useGameTreeSelector } from './selectors/useGameTreeSelector';
 import type { AnalysisHydration } from './useLibraryAnalysisPersistence';
-import { hydrateAnalysisCacheForModel, resolveAnalysisModelId } from '../utils/libraryAnalyses';
+import { analysisModelLookupIds, hydrateAnalysisCacheForModel } from '../utils/libraryAnalyses';
+import { canonicalId } from '../services/modelIds';
 
 /**
  * @param openedFileIdRef - library file whose content is actually in the
@@ -54,18 +55,15 @@ export function useSyncAnalysisCacheOnModelChange(
   }));
 
   // null when no model is selected — clear without hydrate.
-  const currentModelKey = customAIModel
-    ? resolveAnalysisModelId({
-        name: customAIModel.name,
-        quantization: customAIModel.quantization,
-      })
-    : null;
+  const currentModelKey = customAIModel ? canonicalId(customAIModel) : null;
 
   const prevModelKeyRef = useRef<string | null | undefined>(undefined);
   const hadModelRef = useRef(false);
   // Latest highlight for isStale — avoid closing over a stale loadedFileId.
   const loadedFileIdRef = useRef(loadedFileId);
   loadedFileIdRef.current = loadedFileId;
+  const customAIModelRef = useRef(customAIModel);
+  customAIModelRef.current = customAIModel;
 
   useEffect(() => {
     const prevModelKey = prevModelKeyRef.current;
@@ -104,12 +102,13 @@ export function useSyncAnalysisCacheOnModelChange(
 
     hydrationRef.current.pending = (async () => {
       try {
-        // Only load when IndexedDB already has this exact model row.
-        if (persist && fileId && currentModelKey && tree) {
+        // Load the current model row, or an alias row from before the id change.
+        const model = customAIModelRef.current;
+        if (persist && fileId && currentModelKey && tree && model) {
           const n = await hydrateAnalysisCacheForModel(
             getLibraryStorage(),
             fileId,
-            currentModelKey,
+            analysisModelLookupIds(model),
             tree,
             analysisCache.current,
             dimensions,
