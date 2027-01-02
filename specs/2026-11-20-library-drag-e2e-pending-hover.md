@@ -1,10 +1,13 @@
 ---
 date: 2026-11-20
-status: shipped
+status: superseded
 scope: e2e/library
 ---
 
 # Library drag e2e: hold until the drop hover lands
+
+> Superseded by [2027-01-02](2027-01-02-library-tree-arborist-5.md): react-arborist 5
+> dropped react-dnd and its late hovers, so one wait for the highlight is enough.
 
 ## Context
 

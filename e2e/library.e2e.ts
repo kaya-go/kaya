@@ -11,7 +11,7 @@
  * (see #210).
  *
  * Also covers how the context menu is dismissed, including after a tree drag
- * (see #181).
+ * (see #181), and what a drag moves, calls off or must not start from.
  */
 
 import JSZip from 'jszip';
@@ -69,54 +69,33 @@ async function startRename(page: Page, row: ReturnType<Page['locator']>) {
 const ROW_CORNER = { x: 5, y: 5 };
 
 /**
- * Keeps a dragged pointer on a folder until the folder will take the drop.
+ * Presses a tree row and carries it over a folder, until the folder shows it will
+ * take the drop. The button stays down.
  *
- * Chrome drops only if the dragover it sends at release passes the tree's drop guard,
- * and the guard reads the newest hover, which the highlight shows only later:
- * react-dnd hovers once per animation frame, with the client offset of the hover
- * before (dnd-core calls `target.hover` before storing the new offset), and
- * react-arborist applies that hover a frame after. One dragover and one frame at the
- * folder could leave it highlighted by an older hover while a newer one, computed from
- * a point on the way (the gap between rows: a drop at the root), waited to refuse the
- * release. A browser keeps firing dragover while a pointer rests; Playwright fires one
- * per mouse move. So send them at the drop point, two frames apart, until two in a row
- * leave the highlight on: the second hover was computed at the drop point. See
- * specs/2026-11-20-library-drag-e2e-pending-hover.md.
+ * The tree finds the row under the pointer when React renders the move, so a release
+ * sent right after the last move can still land on the row before. The highlight comes
+ * from that same row. See specs/2027-01-02-library-tree-arborist-5.md.
  */
-async function holdOverFolder(
-  page: Page,
-  folder: ReturnType<Page['locator']>,
-  point: { x: number; y: number }
-) {
-  let highlightedInARow = 0;
-  await expect(async () => {
-    await page.mouse.move(point.x, point.y);
-    await page.evaluate(
-      () =>
-        new Promise<void>(resolve =>
-          requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
-        )
-    );
-    const highlighted = await folder.evaluate(el => el.classList.contains('drop-target'));
-    highlightedInARow = highlighted ? highlightedInARow + 1 : 0;
-    expect(highlightedInARow).toBeGreaterThanOrEqual(2);
-  }).toPass({ timeout: 5000 });
-}
-
-/** Drags a tree row into a folder, waiting for the drop-target highlight. */
-async function dragIntoFolder(
+async function dragOverFolder(
   page: Page,
   source: ReturnType<Page['locator']>,
   folder: ReturnType<Page['locator']>
 ) {
   const from = (await source.boundingBox())!;
   const to = (await folder.boundingBox())!;
-  const dropPoint = { x: to.x + to.width / 2, y: to.y + to.height / 2 };
   await page.mouse.move(from.x + ROW_CORNER.x, from.y + ROW_CORNER.y);
   await page.mouse.down();
-  await page.mouse.move(from.x + 15, from.y + 10, { steps: 5 });
-  await page.mouse.move(dropPoint.x, dropPoint.y, { steps: 10 });
-  await holdOverFolder(page, folder, dropPoint);
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 10 });
+  await expect(folder).toHaveClass(/\bdrop-target\b/);
+}
+
+/** Drags a tree row into a folder. */
+async function dragIntoFolder(
+  page: Page,
+  source: ReturnType<Page['locator']>,
+  folder: ReturnType<Page['locator']>
+) {
+  await dragOverFolder(page, source, folder);
   await page.mouse.up();
 }
 
@@ -262,13 +241,80 @@ test.describe('Library context menu', () => {
     await source.click({ button: 'right' });
     await expect(page.locator('.library-context-menu')).toBeVisible();
 
-    // HTML5 drag-and-drop fires no click, which is what used to leave the menu open.
+    // A drag ends without a click, which is what used to leave the menu open.
     await dragIntoFolder(page, source, target);
 
     await expect(page.locator('.library-context-menu')).toHaveCount(0);
     await expect(
       page.locator('[role="treeitem"][aria-level="2"]', { hasText: 'Beta' })
     ).toBeVisible();
+  });
+});
+
+test.describe('Library drag', () => {
+  const child = (page: Page, name: string) =>
+    page.locator('[role="treeitem"][aria-level="2"]', { hasText: name });
+
+  test('moves every selected item, and selects nothing else', async ({ page }) => {
+    const target = await createFolder(page, 'Alpha');
+    const b = await createFolder(page, 'Bravo');
+    const c = await createFolder(page, 'Charlie');
+    const d = await createFolder(page, 'Delta');
+    await b.click();
+    await d.click({ modifiers: ['ControlOrMeta'] });
+
+    await dragOverFolder(page, d, target);
+    await expect(page.locator('.library-drag-preview')).toContainText('2');
+    await page.mouse.up();
+
+    await expect(child(page, 'Bravo')).toBeVisible();
+    await expect(child(page, 'Delta')).toBeVisible();
+    await expect(child(page, 'Charlie')).toHaveCount(0);
+    await expect(page.locator('.library-drag-preview')).toHaveCount(0);
+    // The release is not a click on the row under it.
+    await expect(target).not.toHaveClass(/\bselected\b/);
+    await expect(c).not.toHaveClass(/\bselected\b/);
+  });
+
+  test('Escape calls off the drag and leaves a cut alone', async ({ page }) => {
+    const target = await createFolder(page, 'Alpha');
+    const source = await createFolder(page, 'Beta');
+    await source.click();
+    await page.keyboard.press('ControlOrMeta+x');
+    await expect(source).toHaveClass(/\bcut\b/);
+
+    await dragOverFolder(page, source, target);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.library-drag-preview')).toHaveCount(0);
+    await page.mouse.up();
+
+    await expect(target).not.toHaveClass(/\bdrop-target\b/);
+    await expect(source).toHaveClass(/\bcut\b/);
+    await expect(child(page, 'Beta')).toHaveCount(0);
+    // With no drag under way, Escape puts the cut back.
+    await page.keyboard.press('Escape');
+    await expect(source).not.toHaveClass(/\bcut\b/);
+  });
+
+  test('starts from the main mouse button only', async ({ page }) => {
+    const target = await createFolder(page, 'Alpha');
+    const source = await createFolder(page, 'Beta');
+    const from = (await source.boundingBox())!;
+    const to = (await target.boundingBox())!;
+    const carry = async (button: 'left' | 'middle') => {
+      await page.mouse.move(from.x + ROW_CORNER.x, from.y + ROW_CORNER.y);
+      await page.mouse.down({ button });
+      await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 10 });
+    };
+
+    await carry('middle');
+    await expect(page.locator('.library-drag-preview')).toHaveCount(0);
+    await page.mouse.up({ button: 'middle' });
+
+    // The same gesture does drag with the main button.
+    await carry('left');
+    await expect(page.locator('.library-drag-preview')).toBeVisible();
+    await page.mouse.up();
   });
 });
 
@@ -301,6 +347,24 @@ test.describe('Library import', () => {
       await expect(page.locator('.library-tree-node', { hasText: name })).toBeVisible();
     }
     await expect(page.locator('.brd-dialog')).toBeVisible();
+  });
+
+  // The tree drags with the mouse, files from the system come as HTML5 drag events.
+  test('a file dropped on a row is stored in the library', async ({ page }) => {
+    const row = await createFolder(page, 'Joseki');
+    const dataTransfer = await page.evaluateHandle(() => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File(['(;GM[1]FF[4]SZ[19];B[pd])'], 'dropped.sgf'));
+      return transfer;
+    });
+
+    await row.dispatchEvent('dragenter', { dataTransfer });
+    await row.dispatchEvent('dragover', { dataTransfer });
+    await expect(page.locator('.library-drop-zone')).toBeVisible();
+    await row.dispatchEvent('drop', { dataTransfer });
+
+    await expect(page.locator('.library-drop-zone')).toHaveCount(0);
+    await expect(page.locator('.library-tree-node', { hasText: 'dropped.sgf' })).toBeVisible();
   });
 
   test('a ZIP imported while the library is still opening lists every game', async ({ page }) => {

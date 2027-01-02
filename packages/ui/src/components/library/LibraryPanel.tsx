@@ -4,7 +4,7 @@
  * A collapsible panel for managing the game library.
  */
 
-import React, { useCallback, useRef, useMemo } from 'react';
+import React, { useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Tree } from 'react-arborist';
@@ -23,6 +23,7 @@ import { LIBRARY_SELECTION_LOCK, useLibraryTreeBinding } from './useLibraryTreeB
 import { useLibraryTreeSize } from './useLibraryTreeSize';
 import { useLibraryClipboard } from './useLibraryClipboard';
 import { useLibraryTreeKeys } from './useLibraryTreeKeys';
+import { useLibraryTreeSensors } from './useLibraryTreeSensors';
 import './LibraryPanel.css';
 import './LibraryPanelTree.css';
 import './LibraryPanelOverlays.css';
@@ -69,7 +70,7 @@ export function LibraryPanel({ collapsed = false, onCollapseChange }: LibraryPan
   });
 
   const actions = useLibraryActions(treeRef);
-  const clipboard = useLibraryClipboard();
+  const clipboard = useLibraryClipboard(treeRef);
   const { canPaste, cutIds, copy, cut, paste } = clipboard;
   const { onKeyDownCapture, onKeyDown, onPaste } = useLibraryTreeKeys(
     treeRef,
@@ -121,8 +122,8 @@ export function LibraryPanel({ collapsed = false, onCollapseChange }: LibraryPan
     [renameItem]
   );
 
-  const panelRef = useRef<HTMLDivElement>(null);
   const { contentRef, treeHeight, treeWidth } = useLibraryTreeSize(!collapsed);
+  const sensors = useLibraryTreeSensors();
 
   const treeData = useMemo(() => buildLibraryTree(items), [items]);
 
@@ -138,7 +139,6 @@ export function LibraryPanel({ collapsed = false, onCollapseChange }: LibraryPan
 
   return (
     <div
-      ref={panelRef}
       className="library-panel"
       onDrop={handleDrop}
       onDragOver={handleDragOver}
@@ -220,13 +220,13 @@ export function LibraryPanel({ collapsed = false, onCollapseChange }: LibraryPan
                 onRename={handleTreeRename}
                 onMove={handleTreeMove}
                 disableDrag={false}
+                sensors={sensors}
                 disableDrop={args => {
                   if (!args.parentNode) return false;
                   const treeNode = args.parentNode.data;
                   if (!treeNode || !treeNode.data) return true;
                   return treeNode.data.type !== 'folder';
                 }}
-                dndRootElement={panelRef.current}
                 renderDragPreview={DragPreview}
               >
                 {LibraryTreeNodeRenderer}

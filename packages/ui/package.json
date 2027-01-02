@@ -21,6 +21,7 @@
   "dependencies": {
     "@dagrejs/dagre": "^3.1.5",
     "@dagrejs/graphlib": "^4.1.0",
+    "@dnd-kit/core": "^6.3.1",
     "@kaya/ai-engine": "workspace:*",
     "@kaya/boardmatcher": "workspace:*",
     "@kaya/deadstones": "workspace:*",
@@ -41,9 +42,7 @@
     "gamecontroller.js": "^1.5.0",
     "i18next": "^27.2.17",
     "jszip": "^3.10.2",
-    "react-arborist": "^4.1.2",
-    "react-dnd": "^16.0.1",
-    "react-dnd-html5-backend": "^16.0.1",
+    "react-arborist": "^5.3.4",
     "react-i18next": "^18.0.6",
     "react-icons": "^5.7.0",
     "react-markdown": "^10.1.0",
