@@ -13,25 +13,34 @@
   contain: layout style;
 }
 
-/* During active resize, disable pointer events and optimize rendering */
-.panel-group:has(.resize-handle[data-resize-handle-active]) .panel > * {
+/*
+ * During active resize, disable pointer events and optimize rendering. A handle
+ * is "active" while dragged and "focus" when reached with the keyboard.
+ */
+.panel-group:has(.resize-handle:is([data-separator='active'], [data-separator='focus']))
+  .panel
+  > * {
   pointer-events: none;
 }
 
-.panel-group:has(.resize-handle[data-resize-handle-active]) .panel {
+.panel-group:has(.resize-handle:is([data-separator='active'], [data-separator='focus'])) .panel {
   /* Disable costly operations during resize */
   contain: strict;
 }
 
-.panel-group:has(.resize-handle[data-resize-handle-active]) .sidebar-section-content {
+.panel-group:has(.resize-handle:is([data-separator='active'], [data-separator='focus']))
+  .sidebar-section-content {
   /* Hide content during resize for performance */
   visibility: hidden;
 }
 
 /* Add overlay during resize to prevent content interaction */
-.panel-group:has(.resize-handle[data-resize-handle-active]) .board-panel::after,
-.panel-group:has(.resize-handle[data-resize-handle-active]) .sidebar-panel::after,
-.panel-group:has(.resize-handle[data-resize-handle-active]) .library-panel-container::after {
+.panel-group:has(.resize-handle:is([data-separator='active'], [data-separator='focus']))
+  .board-panel::after,
+.panel-group:has(.resize-handle:is([data-separator='active'], [data-separator='focus']))
+  .sidebar-panel::after,
+.panel-group:has(.resize-handle:is([data-separator='active'], [data-separator='focus']))
+  .library-panel-container::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -62,7 +71,7 @@
   z-index: 10;
 }
 
-.resize-handle[data-resize-handle-active] {
+.resize-handle:is([data-separator='active'], [data-separator='focus']) {
   background-color: var(--accent-primary) !important;
 }
 
@@ -205,16 +214,22 @@
   min-height: 0;
 }
 
-.game-tree-section {
-  min-height: 100px;
+/*
+ * Pixel floors go on the panel itself, which holds the section classes in its
+ * only child; `!important` beats the library's inline `min-height: 0`.
+ */
+[data-panel]:has(> .game-tree-section),
+[data-panel]:has(> .library-section) {
+  min-height: 100px !important;
 }
 
-.game-info-section {
-  min-height: 80px;
+[data-panel]:has(> .game-info-section),
+[data-panel]:has(> .comments-section),
+[data-panel]:has(> .analysis-graph-section) {
+  min-height: 80px !important;
 }
 
 .comments-section {
-  min-height: 80px;
   display: flex;
   flex-direction: column;
 }
@@ -317,14 +332,6 @@
   min-height: 0;
   /* Prevent scroll chaining to sibling panels */
   overscroll-behavior: contain;
-}
-
-.library-section {
-  min-height: 100px;
-}
-
-.analysis-graph-section {
-  min-height: 80px;
 }
 
 /* Collapsed library indicator */

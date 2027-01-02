@@ -102,3 +102,4 @@ link forward to the replacement. Don't delete history.
 | 2026-12-05 | [Linux x86_64 reaches the GPU through WebGPU on Dawn](2026-12-05-linux-webgpu-ep.md)                        | shipped    |
 | 2026-12-10 | [Library IndexedDB refactor](2026-12-10-library-db-refactor.md)                                             | reference  |
 | 2027-01-02 | [Library tree: react-arborist 5 drags with the pointer](2027-01-02-library-tree-arborist-5.md)              | shipped    |
+| 2027-01-02 | [Desktop layout on react-resizable-panels 4](2027-01-02-resizable-panels-v4.md)                             | shipped    |
