@@ -278,6 +278,13 @@ jobs:
         with:
           targets: wasm32-unknown-unknown
 
+      # Saved by the Quality Checks job; without it cargo compiles wasm-pack (about 1 min)
+      - name: Restore wasm-pack
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.cargo/bin/wasm-pack
+          key: ${{ runner.os }}-wasm-pack-0.15.0
+
       - name: Install wasm-pack
         run: |
           if ! command -v wasm-pack &> /dev/null; then
