@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels';
 import {
   LuLibrary,
   LuPanelRight,
@@ -12,6 +11,7 @@ import {
 import { useLayoutMode, useOrientation } from '../../hooks/useMediaQuery';
 import type { MobileTab } from './MobileTabBar';
 import { useLayoutPanels } from './useLayoutPanels';
+import { LayoutGroup, LayoutPanel, ResizeHandle } from './resizablePanels';
 import { CollapsibleSectionHeader } from './CollapsibleSectionHeader';
 import { ResizableLayoutMobile } from './ResizableLayoutMobile';
 import './ResizableLayout.css';
@@ -102,38 +102,56 @@ export const ResizableLayout: React.FC<ResizableLayoutProps> = ({
   // =========================
   // Desktop/Tablet Layout
   // =========================
+  const showLeftPanel = showLibrary && Boolean(libraryContent || analysisGraphContent);
+  const mainPanelIds = [
+    ...(showLeftPanel ? ['left-panel'] : []),
+    'board-panel',
+    ...(showSidebar ? ['sidebar-panel'] : []),
+  ];
+  const leftPanelIds = [
+    ...(leftPanelVisibility.library && libraryContent ? ['library-section'] : []),
+    ...(leftPanelVisibility.analysisGraph && analysisGraphContent
+      ? ['analysis-graph-section']
+      : []),
+  ];
+  const sidebarPanelIds = [
+    ...(panelVisibility.gameTree ? ['game-tree-panel'] : []),
+    ...(panelVisibility.gameInfo ? ['game-info-panel'] : []),
+    ...(panelVisibility.comment ? ['comment-panel'] : []),
+  ];
+
   return (
-    <PanelGroup
-      direction="horizontal"
+    <LayoutGroup
+      orientation="horizontal"
       id="main-layout"
-      autoSaveId="kaya-main-layout"
+      storageId="kaya-main-layout"
+      panelIds={mainPanelIds}
       className="panel-group"
     >
       {/* Left panel (Library + Analysis Graph) - always rendered when content exists */}
       {(libraryContent || analysisGraphContent) && (
         <>
           {showLibrary ? (
-            <Panel
+            <LayoutPanel
               id="left-panel"
-              order={1}
-              defaultSize={25}
-              minSize={10}
-              maxSize={50}
+              defaultSize="25%"
+              minSize="10%"
+              maxSize="50%"
               className="panel left-panel-container"
             >
-              <PanelGroup
-                direction="vertical"
+              <LayoutGroup
+                orientation="vertical"
                 id="left-panel-group"
-                autoSaveId="kaya-left-panel-group"
+                storageId="kaya-left-panel-group"
+                panelIds={leftPanelIds}
               >
                 {/* Library Section */}
                 {leftPanelVisibility.library && libraryContent ? (
                   <>
-                    <Panel
+                    <LayoutPanel
                       id="library-section"
-                      order={1}
-                      defaultSize={getLeftPanelSize(leftPanelVisibility.library)}
-                      minSize={15}
+                      defaultSize={`${getLeftPanelSize(leftPanelVisibility.library)}%`}
+                      minSize="15%"
                       className="panel library-section"
                     >
                       <div className="left-panel-section">
@@ -145,9 +163,9 @@ export const ResizableLayout: React.FC<ResizableLayoutProps> = ({
                         />
                         <div className="left-panel-section-content">{libraryContent}</div>
                       </div>
-                    </Panel>
+                    </LayoutPanel>
                     {leftPanelVisibility.analysisGraph && analysisGraphContent && (
-                      <PanelResizeHandle className="resize-handle resize-handle-horizontal" />
+                      <ResizeHandle orientation="horizontal" />
                     )}
                   </>
                 ) : libraryContent ? (
@@ -163,11 +181,10 @@ export const ResizableLayout: React.FC<ResizableLayoutProps> = ({
 
                 {/* Analysis Graph Section */}
                 {leftPanelVisibility.analysisGraph && analysisGraphContent ? (
-                  <Panel
+                  <LayoutPanel
                     id="analysis-graph-section"
-                    order={2}
-                    defaultSize={visibleLeftPanelCount === 2 ? 40 : 100}
-                    minSize={15}
+                    defaultSize={visibleLeftPanelCount === 2 ? '40%' : '100%'}
+                    minSize="15%"
                     className="panel analysis-graph-section"
                   >
                     <div className="left-panel-section">
@@ -179,7 +196,7 @@ export const ResizableLayout: React.FC<ResizableLayoutProps> = ({
                       />
                       <div className="left-panel-section-content">{analysisGraphContent}</div>
                     </div>
-                  </Panel>
+                  </LayoutPanel>
                 ) : analysisGraphContent ? (
                   <div className="collapsed-section-bar">
                     <CollapsibleSectionHeader
@@ -190,8 +207,8 @@ export const ResizableLayout: React.FC<ResizableLayoutProps> = ({
                     />
                   </div>
                 ) : null}
-              </PanelGroup>
-            </Panel>
+              </LayoutGroup>
+            </LayoutPanel>
           ) : (
             <div
               className="library-collapsed-indicator"
@@ -201,44 +218,46 @@ export const ResizableLayout: React.FC<ResizableLayoutProps> = ({
               <LuLibrary size={16} />
             </div>
           )}
-          {showLibrary && <PanelResizeHandle className="resize-handle resize-handle-vertical" />}
+          {showLibrary && <ResizeHandle orientation="vertical" />}
         </>
       )}
 
       {/* Main board area */}
-      <Panel
+      <LayoutPanel
         id="board-panel"
-        order={2}
-        defaultSize={showSidebar ? 75 : 100}
-        minSize={30}
+        defaultSize={showSidebar ? '75%' : '100%'}
+        minSize="30%"
         className="panel board-panel"
       >
         {boardContent || <div className="placeholder">Board Placeholder</div>}
-      </Panel>
+      </LayoutPanel>
 
       {showSidebar ? (
         <>
           {/* Vertical resize handle */}
-          <PanelResizeHandle className="resize-handle resize-handle-vertical" />
+          <ResizeHandle orientation="vertical" />
 
           {/* Sidebar with three vertical sections */}
-          <Panel
+          <LayoutPanel
             id="sidebar-panel"
-            order={3}
-            defaultSize={25}
-            minSize={20}
-            maxSize={50}
+            defaultSize="25%"
+            minSize="20%"
+            maxSize="50%"
             className="panel sidebar-panel"
           >
-            <PanelGroup direction="vertical" id="sidebar-group" autoSaveId="kaya-sidebar-group">
+            <LayoutGroup
+              orientation="vertical"
+              id="sidebar-group"
+              storageId="kaya-sidebar-group"
+              panelIds={sidebarPanelIds}
+            >
               {/* Game Tree Section */}
               {panelVisibility.gameTree ? (
                 <>
-                  <Panel
+                  <LayoutPanel
                     id="game-tree-panel"
-                    order={1}
-                    defaultSize={getDefaultSize(panelVisibility.gameTree, 'gameTree')}
-                    minSize={10}
+                    defaultSize={`${getDefaultSize(panelVisibility.gameTree, 'gameTree')}%`}
+                    minSize="10%"
                     className="panel game-tree-section"
                   >
                     <div className="sidebar-section">
@@ -253,9 +272,9 @@ export const ResizableLayout: React.FC<ResizableLayoutProps> = ({
                         {gameTreeContent || <div className="placeholder">Tree Placeholder</div>}
                       </div>
                     </div>
-                  </Panel>
+                  </LayoutPanel>
                   {(panelVisibility.gameInfo || panelVisibility.comment) && (
-                    <PanelResizeHandle className="resize-handle resize-handle-horizontal" />
+                    <ResizeHandle orientation="horizontal" />
                   )}
                 </>
               ) : (
@@ -272,11 +291,10 @@ export const ResizableLayout: React.FC<ResizableLayoutProps> = ({
               {/* Game Info Section */}
               {panelVisibility.gameInfo ? (
                 <>
-                  <Panel
+                  <LayoutPanel
                     id="game-info-panel"
-                    order={2}
-                    defaultSize={getDefaultSize(panelVisibility.gameInfo, 'gameInfo')}
-                    minSize={10}
+                    defaultSize={`${getDefaultSize(panelVisibility.gameInfo, 'gameInfo')}%`}
+                    minSize="10%"
                     className="panel game-info-section"
                   >
                     <div className="sidebar-section">
@@ -291,10 +309,8 @@ export const ResizableLayout: React.FC<ResizableLayoutProps> = ({
                         {gameInfoContent || <div className="placeholder">Game Info</div>}
                       </div>
                     </div>
-                  </Panel>
-                  {panelVisibility.comment && (
-                    <PanelResizeHandle className="resize-handle resize-handle-horizontal" />
-                  )}
+                  </LayoutPanel>
+                  {panelVisibility.comment && <ResizeHandle orientation="horizontal" />}
                 </>
               ) : (
                 <div className="collapsed-section-bar">
@@ -309,11 +325,10 @@ export const ResizableLayout: React.FC<ResizableLayoutProps> = ({
 
               {/* Comment Section */}
               {panelVisibility.comment ? (
-                <Panel
+                <LayoutPanel
                   id="comment-panel"
-                  order={3}
-                  defaultSize={getDefaultSize(panelVisibility.comment, 'comment')}
-                  minSize={10}
+                  defaultSize={`${getDefaultSize(panelVisibility.comment, 'comment')}%`}
+                  minSize="10%"
                   className="panel comments-section"
                 >
                   <div className="sidebar-section">
@@ -328,7 +343,7 @@ export const ResizableLayout: React.FC<ResizableLayoutProps> = ({
                       {commentContent || <div className="placeholder">Comments</div>}
                     </div>
                   </div>
-                </Panel>
+                </LayoutPanel>
               ) : (
                 <div className="collapsed-section-bar">
                   <CollapsibleSectionHeader
@@ -339,8 +354,8 @@ export const ResizableLayout: React.FC<ResizableLayoutProps> = ({
                   />
                 </div>
               )}
-            </PanelGroup>
-          </Panel>
+            </LayoutGroup>
+          </LayoutPanel>
         </>
       ) : (
         /* Collapsed sidebar indicator */
@@ -352,6 +367,6 @@ export const ResizableLayout: React.FC<ResizableLayoutProps> = ({
           <LuPanelRight size={16} />
         </div>
       )}
-    </PanelGroup>
+    </LayoutGroup>
   );
 };

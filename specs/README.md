@@ -101,3 +101,4 @@ link forward to the replacement. Don't delete history.
 | 2026-12-05 | [Linux desktop says it runs on the CPU, and what a Linux GPU would take](2026-12-05-linux-native-gpu.md)    | shipped    |
 | 2026-12-05 | [Linux x86_64 reaches the GPU through WebGPU on Dawn](2026-12-05-linux-webgpu-ep.md)                        | shipped    |
 | 2026-12-10 | [Library IndexedDB refactor](2026-12-10-library-db-refactor.md)                                             | reference  |
+| 2027-01-02 | [Desktop layout on react-resizable-panels 4](2027-01-02-resizable-panels-v4.md)                             | shipped    |
