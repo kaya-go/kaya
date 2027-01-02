@@ -20,10 +20,14 @@ import type { Page } from '@playwright/test';
 
 test.setTimeout(20000);
 
-/** Creates a folder in the library and returns its row locator. */
+/**
+ * Creates a folder in the library and returns its row locator.
+ *
+ * Works on the page that is open and does not load it: closing the dialog takes its
+ * history entry back a moment later (`useCloseOnBack`), and that `history.back()`
+ * cancels a navigation started right after this returns. See `historySettled`.
+ */
 async function createFolder(page: Page, name: string) {
-  await page.goto('/');
-
   const newFolderButton = page.locator('.library-btn[title="New Folder"]');
   await expect(newFolderButton).toBeVisible();
   await newFolderButton.click();
@@ -33,9 +37,18 @@ async function createFolder(page: Page, name: string) {
   await dialogInput.fill(name);
   await page.locator('.library-dialog-btn.primary').click();
 
+  // The row shows up before the dialog closes.
   const row = page.locator('.library-tree-node', { hasText: name });
   await expect(row).toBeVisible();
+  await expect(dialogInput).toHaveCount(0);
   return row;
+}
+
+/** Waits until a closed dialog has given its history entry back, so the page can navigate. */
+async function historySettled(page: Page) {
+  await expect
+    .poll(() => page.evaluate(() => Boolean(window.history.state?.kayaOverlay)))
+    .toBe(false);
 }
 
 /** Loads an SGF and saves it to the library, which makes it the open library file. */
@@ -100,6 +113,10 @@ async function dragIntoFolder(
 }
 
 test.describe('Library rename', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.goto('/');
+  });
+
   test('keeps the caret in place while typing', async ({ page }) => {
     const row = await createFolder(page, 'Joseki');
     const input = await startRename(page, row);
@@ -144,7 +161,6 @@ test.describe('Library rename', () => {
   });
 
   test('renaming the open file updates the header filename', async ({ page }) => {
-    await page.goto('/');
     const row = await openLibraryFile(page, 'opening.sgf');
     const input = await startRename(page, row);
 
@@ -203,7 +219,23 @@ test.describe('Library rename', () => {
   });
 });
 
+test('a new folder is still there after a reload', async ({ page }) => {
+  await page.goto('/');
+  const first = await createFolder(page, 'Alpha');
+  const second = await createFolder(page, 'Bravo');
+  await historySettled(page);
+
+  await page.reload();
+
+  await expect(first).toBeVisible();
+  await expect(second).toBeVisible();
+});
+
 test.describe('Library context menu', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.goto('/');
+  });
+
   test('closes on Escape', async ({ page }) => {
     const row = await createFolder(page, 'Openings');
     await row.click({ button: 'right' });
@@ -252,6 +284,10 @@ test.describe('Library context menu', () => {
 });
 
 test.describe('Library drag', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.goto('/');
+  });
+
   const child = (page: Page, name: string) =>
     page.locator('[role="treeitem"][aria-level="2"]', { hasText: name });
 
@@ -351,6 +387,7 @@ test.describe('Library import', () => {
 
   // The tree drags with the mouse, files from the system come as HTML5 drag events.
   test('a file dropped on a row is stored in the library', async ({ page }) => {
+    await page.goto('/');
     const row = await createFolder(page, 'Joseki');
     const dataTransfer = await page.evaluateHandle(() => {
       const transfer = new DataTransfer();
@@ -427,6 +464,10 @@ test.describe('Unsaved changes after the open file is gone', () => {
 });
 
 test.describe('Library selection and clipboard', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.goto('/');
+  });
+
   const selected = (row: ReturnType<Page['locator']>) => expect(row).toHaveClass(/\bselected\b/);
   const notSelected = (row: ReturnType<Page['locator']>) =>
     expect(row).not.toHaveClass(/\bselected\b/);
